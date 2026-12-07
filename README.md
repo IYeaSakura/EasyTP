@@ -2,17 +2,17 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-26.1.2--26.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-26.1.2--26.2-9b59b6)](https://purpurmc.org/)
-[![Folia](https://img.shields.io/badge/Folia-26.2-ff9800)](https://papermc.io/software/folia)
-[![Java](https://img.shields.io/badge/Java-25-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.2-9b59b6)](https://purpurmc.org/)
+[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.2-ff9800)](https://papermc.io/software/folia)
+[![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![Adventure](https://img.shields.io/badge/Adventure-MiniMessage-00bfa5?logo=bookstack)](https://docs.advntr.dev/minimessage/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 </div>
 
-A lightweight teleport plugin for PaperMC, Purpur and Folia 26.1.2 – 26.2 providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
+A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 and 26.1.2 – 26.2 providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
 
 [Features](#features) | [Tech Stack](#tech-stack) | [Project Structure](#project-structure) | [Getting Started](#getting-started) | [Development](#development) | [Build & Deployment](#build--deployment) | [Configuration](#configuration) | [Commands & Permissions](#commands--permissions) | [Core Design](#core-design) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing) | [License](#license)
 
@@ -117,24 +117,45 @@ GUI, even though you can still browse the list.
 
 | Category | Technology | Version |
 |----------|------------|---------|
-| Platform | PaperMC / Purpur / Folia | 26.1.2 – 26.2 |
-| Language | Java | 25 |
+| Platform | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 and 26.1.2 – 26.2 |
+| Language | Java | 17+ (runs on the Java 21/25 servers of newer releases) |
 | Build Tool | Maven | 3.9+ |
-| Core API | `io.papermc.paper:paper-api` | 26.1.2.build.72-stable (pinned) |
+| Core API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT (pinned, oldest supported) |
 | Text Formatting | Adventure / MiniMessage | Provided by Paper |
 
 ### Supported Platforms
 
 | Server | Status | Notes |
 |--------|--------|-------|
-| **PaperMC 26.1.2 – 26.2** | Supported | `api-version: '26.1.2'` means "26.1.2 or newer", so one JAR runs on the whole supported 26.x line. |
-| **PurpurMC 26.1.2 – 26.2** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
+| **PaperMC 1.20.1 – 1.21.11** | Supported | Compiled against the 1.20.1 API and shipped as Java 17 bytecode, so the same JAR loads on every release in this range (and on the Java 21 runtime required by 1.21.x). |
+| **PaperMC 26.1.2 – 26.2** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.2. |
+| **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.2** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
 | **Folia** | Supported | Declares `folia-supported: true` and uses only the region-aware schedulers that Paper and Folia share. See [Folia Support](#folia-support). |
 
-The build compiles against the **oldest** API version it claims (`26.1.2`), which guarantees it
-cannot accidentally use API that only exists in a newer release. It is additionally verified to
-compile against `26.2` stable, confirming no API it relies on was removed in 26.2 (notably the
-Adventure 5 changes).
+### Cross-version support
+
+One JAR serves the whole range, and the build is deliberately pinned to the **oldest** API
+(`1.20.1`), for two reasons:
+
+- `api-version: '1.20'` in `plugin.yml` is what 1.20.1 reports. Declaring `26.x` would make every
+  1.20.1 – 1.21.11 server reject the plugin with `Unsupported API version`, and declaring a value
+  below 1.20.1 is unnecessary.
+- Compiling against 1.20.1 makes it impossible to accidentally call API that only exists on a
+  newer release. Anything renamed between releases is resolved at runtime by
+  [`ServerCompat`](src/main/java/net/sakurain/mc/easytp/util/ServerCompat.java) instead of being
+  referenced as a constant: `Material.GRASS` → `Material.SHORT_GRASS` (1.20.3) and the
+  `ENCHANTMENT_TABLE` / `SMOKE_NORMAL` / `FIREWORKS_SPARK` / `VILLAGER_HAPPY` particle renames
+  (1.20.5). Referencing either name directly would either fail to compile or throw
+  `NoSuchFieldError` on half the supported range.
+
+The sources are additionally verified to compile against `1.21.11` and `26.1.2` APIs (see
+[Development](#development)), and the resulting JAR is tested on real servers:
+
+| Server | Build tested | What was verified |
+|--------|--------------|-------------------|
+| Paper 1.20.1 | 196 | Plugin enables, `/easytp reload`, SQLite `data.db` created, inventory / title / item meta / PDC / MiniMessage / particle calls all succeed |
+| Paper 1.21.11 | 132 | Same checks, plus the same JAR loads through Paper's plugin remapper |
+| Paper 26.2 | 135 | Same checks against the Adventure 5 runtime |
 
 ---
 
@@ -181,8 +202,9 @@ EasyTP/
 
 ### Prerequisites
 
-- **Server**: PaperMC, Purpur or Folia 26.1.2 – 26.2
-- **Java**: OpenJDK 25 or compatible
+- **Server**: PaperMC, Purpur or Folia 1.20.1 – 1.21.11 or 26.1.2 – 26.2
+- **Java**: OpenJDK 17 or newer (the server's own Java requirement applies: 17 for 1.20.1, 21 for
+  1.21.x, 25 for 26.x)
 - **Build Tool**: Maven 3.9+ (only if building from source)
 
 ### Installation
@@ -212,8 +234,16 @@ On first startup, the plugin generates:
 
 | Command | Description |
 |---------|-------------|
-| `mvn clean package` | Build the plugin JAR |
+| `mvn clean package` | Build the plugin JAR (Java 17 bytecode, 1.20.1 API) |
 | `mvn -o clean package` | Build offline (skips remote metadata checks) |
+| `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | Cross-check the sources against the 1.21.11 API |
+| `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | Cross-check the sources against the 26.1.2 API |
+
+> **Cross-version check.** The two extra commands do not produce the shipped JAR; they prove that
+> every symbol the sources reference still exists on the newer API lines. If a future release
+> removes something the plugin uses, the matching command fails at compile time instead of the JAR
+> throwing `NoSuchMethodError` on a player's server. Remember to run `mvn clean package` afterwards,
+> because the last `compile` leaves `target/classes` compiled against the newer API.
 
 > **There is no test phase.** The project has no automated tests yet — `src/test` does not exist and
 > the POM declares no test dependencies. `mvn clean package` compiles and packages only, so
@@ -255,7 +285,7 @@ The build produces `target/easytp-1.1.0.jar`.
 
 | Stage | Description |
 |-------|-------------|
-| 1. Compile | Compile Java 25 sources |
+| 1. Compile | Compile Java sources to Java 17 bytecode against the 1.20.1 API |
 | 2. Package | Produce the plugin JAR |
 
 There is no test stage: the project currently ships no automated tests.

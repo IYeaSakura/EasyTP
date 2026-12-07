@@ -2,17 +2,17 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-26.1.2--26.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-26.1.2--26.2-9b59b6)](https://purpurmc.org/)
-[![Folia](https://img.shields.io/badge/Folia-26.2-ff9800)](https://papermc.io/software/folia)
-[![Java](https://img.shields.io/badge/Java-25-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.2-9b59b6)](https://purpurmc.org/)
+[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.2-ff9800)](https://papermc.io/software/folia)
+[![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![Adventure](https://img.shields.io/badge/Adventure-MiniMessage-00bfa5?logo=bookstack)](https://docs.advntr.dev/minimessage/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 </div>
 
-适用于 PaperMC、Purpur 与 Folia 26.1.2 – 26.2 的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
+适用于 PaperMC、Purpur 与 Folia 1.20.1 – 1.21.11 以及 26.1.2 – 26.2 的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
 
 [功能特性](#功能特性) | [技术栈](#技术栈) | [项目结构](#项目结构) | [快速开始](#快速开始) | [开发](#开发) | [构建与部署](#构建与部署) | [配置](#配置) | [命令与权限](#命令与权限) | [核心设计](#核心设计) | [故障排除](#故障排除) | [贡献](#贡献) | [许可证](#许可证)
 
@@ -112,22 +112,42 @@
 
 | 类别 | 技术 | 版本 |
 |------|------|------|
-| 平台 | PaperMC / Purpur / Folia | 26.1.2 – 26.2 |
-| 语言 | Java | 25 |
+| 平台 | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 与 26.1.2 – 26.2 |
+| 语言 | Java | 17+（在更新版本的 Java 21/25 服务端上同样运行） |
 | 构建工具 | Maven | 3.9+ |
-| 核心 API | `io.papermc.paper:paper-api` | 26.1.2.build.72-stable（已固定） |
+| 核心 API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT（已固定，最低支持版本） |
 | 文本格式 | Adventure / MiniMessage | 由 Paper 提供 |
 
 ### 支持的平台
 
 | 服务端 | 状态 | 说明 |
 |--------|------|------|
-| **PaperMC 26.1.2 – 26.2** | 支持 | `api-version: '26.1.2'` 的含义是"26.1.2 或更高"，因此同一个 JAR 可运行于整个受支持的 26.x 系列。 |
-| **PurpurMC 26.1.2 – 26.2** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
+| **PaperMC 1.20.1 – 1.21.11** | 支持 | 以 1.20.1 API 编译并产出 Java 17 字节码，因此同一个 JAR 可在该区间的所有版本上加载（也能运行在 1.21.x 所需的 Java 21 上）。 |
+| **PaperMC 26.1.2 – 26.2** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.2 上全部仍然存在。 |
+| **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.2** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
 | **Folia** | 支持 | 已声明 `folia-supported: true`，且只使用 Paper 与 Folia 共有的区域感知调度器。见下方 [Folia 支持](#folia-支持)。 |
 
-构建时**编译**所依赖的是它所声明支持的**最低** API 版本（`26.1.2`），这保证它不可能误用仅存在于更新版本中的 API。
-此外已额外验证其可在 `26.2` 稳定版下编译通过，确认它依赖的 API 没有在 26.2 中被移除（尤其是 Adventure 5 的变更）。
+### 跨版本支持
+
+同一个 JAR 覆盖整个区间，构建时**固定编译最低** API（`1.20.1`），原因有两个：
+
+- `plugin.yml` 中的 `api-version: '1.20'` 正是 1.20.1 所报告的版本。若声明 `26.x`，所有
+  1.20.1 – 1.21.11 服务端都会以 `Unsupported API version` 拒绝加载；声明低于 1.20.1 也没有必要。
+- 以 1.20.1 编译可以从根本上避免误用仅存在于更新版本中的 API。版本间被重命名的常量不再以
+  编译期常量引用，而是由
+  [`ServerCompat`](src/main/java/net/sakurain/mc/easytp/util/ServerCompat.java) 在运行期解析：
+  `Material.GRASS` → `Material.SHORT_GRASS`（1.20.3），以及 `ENCHANTMENT_TABLE` /
+  `SMOKE_NORMAL` / `FIREWORKS_SPARK` / `VILLAGER_HAPPY` 四个粒子（1.20.5）。若直接引用其中任一
+  名称，要么无法编译，要么会在另一半版本区间抛 `NoSuchFieldError`。
+
+源码另外已验证可在 `1.21.11` 与 `26.1.2` API 下编译通过（见 [开发](#开发)），产物也在真实服务端上
+做过加载测试：
+
+| 服务端 | 测试构建号 | 验证内容 |
+|--------|-----------|----------|
+| Paper 1.20.1 | 196 | 插件正常启用、`/easytp reload`、创建 SQLite `data.db`，以及背包 / 标题 / 物品元数据 / PDC / MiniMessage / 粒子调用全部成功 |
+| Paper 1.21.11 | 132 | 同上，且同一个 JAR 能通过 Paper 的插件重映射器加载 |
+| Paper 26.2 | 135 | 同上，运行于 Adventure 5 运行时 |
 
 ---
 
@@ -174,8 +194,8 @@ EasyTP/
 
 ### 前置条件
 
-- **服务器**：PaperMC、Purpur 或 Folia 26.1.2 – 26.2
-- **Java**：OpenJDK 25 或兼容版本
+- **服务器**：PaperMC、Purpur 或 Folia 1.20.1 – 1.21.11 或 26.1.2 – 26.2
+- **Java**：OpenJDK 17 或更新版本（以服务端自身要求为准：1.20.1 为 17，1.21.x 为 21，26.x 为 25）
 - **构建工具**：Maven 3.9+（仅从源码构建时需要）
 
 ### 安装
@@ -205,8 +225,15 @@ cp target/easytp-1.1.0.jar /path/to/server/plugins/
 
 | 命令 | 说明 |
 |------|------|
-| `mvn clean package` | 构建插件 JAR |
+| `mvn clean package` | 构建插件 JAR（Java 17 字节码，1.20.1 API） |
 | `mvn -o clean package` | 离线构建（跳过远程元数据检查） |
+| `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | 用 1.21.11 API 交叉验证源码 |
+| `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | 用 26.1.2 API 交叉验证源码 |
+
+> **跨版本校验。** 后两条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
+> API 系列上仍然存在。如果将来的版本移除了插件用到的 API，对应命令会在编译期失败，而不是让
+> JAR 在玩家的服务端上抛 `NoSuchMethodError`。跑完这两条后记得重新执行 `mvn clean package`，
+> 否则 `target/classes` 里留下的是针对新 API 编译的产物。
 
 > **没有测试阶段。** 项目目前没有任何自动化测试——`src/test` 不存在，POM 也未声明测试依赖。
 > `mvn clean package` 只执行编译与打包，因此 `-DskipTests` 没有实际作用。所有验证都需要在 Paper 服务器上手动进行。
@@ -247,7 +274,7 @@ mvn clean package
 
 | 阶段 | 说明 |
 |------|------|
-| 1. 编译 | 编译 Java 25 源码 |
+| 1. 编译 | 以 1.20.1 API 将源码编译为 Java 17 字节码 |
 | 2. 打包 | 生成插件 JAR |
 
 没有测试阶段：项目目前不包含自动化测试。

@@ -11,21 +11,25 @@
     <packaging>jar</packaging>
 
     <name>EasyTP</name>
-    <description>A lightweight teleport plugin with random teleport and TPA requests for PaperMC and Purpur 26.1.2 - 26.2</description>
+    <description>A lightweight teleport plugin with random teleport and TPA requests for PaperMC and Purpur 1.20.1 - 1.21.11 and 26.1.2 - 26.2</description>
 
     <properties>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <!--
+            Java 17 is the floor: Paper 1.20.1 requires Java 17, while every later server
+            (1.21.x requires 21, 26.x requires 25) runs class files this old fine. Compiling
+            for 17 is what makes one JAR run across the whole supported range.
+        -->
+        <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--
-            Pin an exact -stable build. A range such as [26.1.2.build,) resolves to the HIGHEST
-            matching version, which in this repository is a 26.3 alpha. Compiling against an
-            unreleased API while declaring api-version 26.1.2 is how a plugin ends up throwing
-            NoSuchMethodError on the very server it claims to support, and Paper labels Maven
-            ranges "Discouraged" for exactly this reason. Keep this pinned to the oldest stable
-            API the plugin targets.
+            Compile against the OLDEST API the plugin supports. That is what guarantees every
+            method and constant referenced in the bytecode actually exists on 1.20.1: anything
+            newer must go through the runtime compatibility layer in util/ServerCompat.java or be
+            looked up reflectively. Never raise this to the newest version - that produces a JAR
+            that throws NoSuchMethodError/NoSuchFieldError on the older servers it claims to
+            support. The 1.20.1 snapshot is the final build of that release and no longer moves.
         -->
-        <paper.api.version>26.1.2.build.72-stable</paper.api.version>
+        <paper.api.version>1.20.1-R0.1-SNAPSHOT</paper.api.version>
     </properties>
 
     <repositories>
@@ -51,8 +55,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <source>25</source>
-                    <target>25</target>
+                    <release>${maven.compiler.release}</release>
                     <compilerArgs>
                         <arg>-parameters</arg>
                     </compilerArgs>

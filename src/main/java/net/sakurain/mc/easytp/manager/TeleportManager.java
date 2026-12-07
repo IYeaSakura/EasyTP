@@ -13,8 +13,7 @@ import net.sakurain.mc.easytp.storage.HomeData;
 import net.sakurain.mc.easytp.storage.HomeRepository;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
-import io.papermc.paper.registry.RegistryAccess;
-import io.papermc.paper.registry.RegistryKey;
+import net.sakurain.mc.easytp.util.ServerCompat;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -37,6 +36,19 @@ import java.util.concurrent.ConcurrentHashMap;
  * Manages random teleport, TPA requests, delayed teleports, and home persistence.
  */
 public class TeleportManager {
+
+    // These particle constants were renamed in 1.20.5. The plugin is compiled against 1.20.1 so a
+    // direct reference would not compile, and the opposite name does not exist on 26.x, where the
+    // plugin's other supported versions live - resolving them from the running server keeps one
+    // JAR correct on both sides of the rename.
+    private static final @Nullable Particle PARTICLE_ENCHANT =
+            ServerCompat.particle("ENCHANT", "ENCHANTMENT_TABLE");
+    private static final @Nullable Particle PARTICLE_SMOKE =
+            ServerCompat.particle("SMOKE", "SMOKE_NORMAL");
+    private static final @Nullable Particle PARTICLE_FIREWORK =
+            ServerCompat.particle("FIREWORK", "FIREWORKS_SPARK");
+    private static final @Nullable Particle PARTICLE_HAPPY_VILLAGER =
+            ServerCompat.particle("HAPPY_VILLAGER", "VILLAGER_HAPPY");
 
     private final EasyTPPlugin plugin;
     private final HomeRepository homeRepository;
@@ -548,13 +560,18 @@ public class TeleportManager {
     @Nullable
     private Location locateStructure(@NotNull World world, @NotNull Location origin, @NotNull NamespacedKey key) {
         try {
-            Registry<Structure> structureRegistry = RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE);
+            // Registry.STRUCTURE exists on every supported version, unlike Paper's newer
+            // io.papermc.paper.registry.RegistryAccess (1.21+ only). Structures added by datapacks
+            // are registered here too, so they resolve as before.
+            Registry<Structure> structureRegistry = Registry.STRUCTURE;
             Structure structure = structureRegistry.get(key);
             if (structure != null) {
                 StructureSearchResult result = world.locateNearestStructure(origin, structure, 10000, false);
                 return result == null ? null : result.getLocation();
             }
-        } catch (IllegalArgumentException | NoSuchElementException ignored) {
+        } catch (IllegalArgumentException | NoSuchElementException | UnsupportedOperationException ignored) {
+            // Unknown key, or this server does not expose the structure registry the legacy way:
+            // fall back to the StructureType lookup below.
         }
 
         StructureType type = Registry.STRUCTURE_TYPE.get(key);
@@ -791,7 +808,7 @@ public class TeleportManager {
         Location base = player.getLocation().add(0, 1, 0);
         World world = player.getWorld();
         spawnParticleSafe(world, Particle.PORTAL, base, 80, 0.8, 1.2, 0.8, 0.1);
-        spawnParticleSafe(world, Particle.ENCHANT, base, 50, 0.8, 1.2, 0.8, 0.2);
+        spawnParticleSafe(world, PARTICLE_ENCHANT, base, 50, 0.8, 1.2, 0.8, 0.2);
 
         if (remaining <= 1) {
             spawnParticleSafe(world, Particle.FLAME, base, 40, 0.5, 1.0, 0.5, 0.1);
@@ -806,8 +823,8 @@ public class TeleportManager {
         Location loc = destination.clone().add(0, 0.1, 0);
         World world = destination.getWorld();
         spawnParticleSafe(world, Particle.END_ROD, loc, 100, 1.2, 0.3, 1.2, 0.03);
-        spawnParticleSafe(world, Particle.HAPPY_VILLAGER, loc, 60, 1.2, 0.3, 1.2, 0.05);
-        spawnParticleSafe(world, Particle.FIREWORK, loc, 40, 0.5, 0.2, 0.5, 0.05);
+        spawnParticleSafe(world, PARTICLE_HAPPY_VILLAGER, loc, 60, 1.2, 0.3, 1.2, 0.05);
+        spawnParticleSafe(world, PARTICLE_FIREWORK, loc, 40, 0.5, 0.2, 0.5, 0.05);
         spawnParticleSafe(world, Particle.SOUL_FIRE_FLAME, loc, 30, 0.8, 0.2, 0.8, 0.02);
     }
 
@@ -817,11 +834,15 @@ public class TeleportManager {
         }
         Location loc = player.getLocation().add(0, 1, 0);
         World world = player.getWorld();
-        spawnParticleSafe(world, Particle.SMOKE, loc, 50, 0.5, 0.8, 0.5, 0.05);
+        spawnParticleSafe(world, PARTICLE_SMOKE, loc, 50, 0.5, 0.8, 0.5, 0.05);
         spawnParticleSafe(world, Particle.CLOUD, loc, 30, 0.5, 0.5, 0.5, 0.02);
     }
 
-    private void spawnParticleSafe(@NotNull World world, @NotNull Particle particle, @NotNull Location location, int count, double offsetX, double offsetY, double offsetZ, double extra) {
+    private void spawnParticleSafe(@NotNull World world, @Nullable Particle particle, @NotNull Location location, int count, double offsetX, double offsetY, double offsetZ, double extra) {
+        if (particle == null) {
+            // The server knows neither the modern nor the historical name for this effect.
+            return;
+        }
         try {
             world.spawnParticle(particle, location, count, offsetX, offsetY, offsetZ, extra);
         } catch (IllegalArgumentException e) {

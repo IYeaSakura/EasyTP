@@ -70,7 +70,7 @@ public class EasyTPPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerListener(teleportManager), this);
         getServer().getPluginManager().registerEvents(guiListener, this);
 
-        getLogger().info("EasyTP enabled!");
+        getLogger().info("EasyTP enabled! (server: " + getServer().getName() + " " + getServer().getVersion() + ")");
     }
 
     @Override

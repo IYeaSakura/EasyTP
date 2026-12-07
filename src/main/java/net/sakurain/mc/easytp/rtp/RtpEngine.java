@@ -10,6 +10,7 @@ import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.rtp.spiral.SpiralCoordinateGenerator;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
 import net.sakurain.mc.easytp.util.DebugLog;
+import net.sakurain.mc.easytp.util.ServerCompat;
 import org.bukkit.*;
 import org.bukkit.block.Biome;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -83,6 +84,12 @@ public class RtpEngine {
 
     /** Chunk loads slower than this are reported individually, not just counted. */
     private static final long SLOW_LOAD_MILLIS = 500L;
+
+    // Minecraft renamed Material.GRASS to SHORT_GRASS in 1.20.3. The JAR is compiled against
+    // 1.20.1, so both names are resolved on the running server; the one it does not know is simply
+    // absent from the set.
+    private static final Set<Material> PASSABLE_PLANTS =
+            ServerCompat.materials("VINE", "TALL_GRASS", "SHORT_GRASS", "GRASS", "SNOW");
 
     private volatile long lastSummaryAt = System.currentTimeMillis();
 
@@ -261,10 +268,11 @@ public class RtpEngine {
     private Set<Material> loadUnsafeBlocks() {
         Set<Material> set = EnumSet.noneOf(Material.class);
         for (String name : plugin.getConfig().getStringList("rtp.unsafe-blocks")) {
-            try {
-                set.add(Material.valueOf(name.toUpperCase(Locale.ROOT)));
-            } catch (IllegalArgumentException e) {
+            Material material = ServerCompat.material(name);
+            if (material == null) {
                 plugin.getLogger().warning("Unknown unsafe block material: " + name);
+            } else {
+                set.add(material);
             }
         }
         return set;
@@ -801,11 +809,7 @@ public class RtpEngine {
     }
 
     private boolean isPassable(@NotNull Material type) {
-        if (type.isAir()
-                || type == Material.VINE
-                || type == Material.TALL_GRASS
-                || type == Material.SHORT_GRASS
-                || type == Material.SNOW) {
+        if (type.isAir() || PASSABLE_PLANTS.contains(type)) {
             return true;
         }
         if (!params.allowLiquid() && (type == Material.WATER || type == Material.LAVA)) {
