@@ -62,6 +62,11 @@ commands:
 
 rtp:
   enabled: true
+  # Log one line per /rtp request with how long it took and what it cost the server: search and
+  # total duration, process CPU time and load, heap usage, TPS and average tick time. Enabled by
+  # default; set to false to suppress the [RTP-PERF] lines entirely.
+  performance-report:
+    enabled: true
   # Fallback search distance, used only when rtp.spiral.ring-zones is not configured.
   min-radius: 2000
   max-radius: 5000

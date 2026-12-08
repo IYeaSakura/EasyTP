@@ -5,7 +5,7 @@ main: net.sakurain.mc.easytp.EasyTPPlugin
 # tested on. 1.20 is what 1.20.1 reports, and newer servers accept it. Declaring 26.x here would
 # make every 1.20.1-1.21.11 server refuse to load the plugin with "Unsupported API version".
 api-version: '1.20'
-description: Lightweight random teleport and TPA plugin for PaperMC and Purpur 1.20.1 - 1.21.11 and 26.1.2 - 26.2
+description: Lightweight random teleport and TPA plugin for PaperMC and Purpur 1.20.1 - 1.21.11 and 26.1.2 - 26.3
 author: SakurainMC
 # EasyTP only uses the schedulers Paper and Folia share (global region, region, async, entity),
 # never the legacy BukkitScheduler, so one JAR runs on Paper, Purpur and Folia.

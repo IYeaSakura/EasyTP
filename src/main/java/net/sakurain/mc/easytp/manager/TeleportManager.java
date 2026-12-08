@@ -8,6 +8,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.title.Title;
 import net.sakurain.mc.easytp.EasyTPPlugin;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
+import net.sakurain.mc.easytp.rtp.RtpPerformanceReport;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
 import net.sakurain.mc.easytp.storage.HomeData;
 import net.sakurain.mc.easytp.storage.HomeRepository;
@@ -71,6 +72,7 @@ public class TeleportManager {
     public void shutdown() {
         for (PendingTeleport pt : pendingTeleports.values()) {
             pt.task().cancel();
+            finishReport(pt, "cancelled");
         }
         pendingTeleports.clear();
         pendingRequests.clear();
@@ -470,15 +472,35 @@ public class TeleportManager {
 
         MessageUtil.send(player, "rtp-searching");
 
+        // Performance reporting is on by default and costs nothing when switched off: with the
+        // setting disabled no measurement object is created and no clock or MXBean is read.
+        RtpPerformanceReport report = plugin.getConfig().getBoolean("rtp.performance-report.enabled", true)
+                ? RtpPerformanceReport.start(plugin.getLogger(), player.getName(), player.getWorld().getName())
+                : null;
+
         rtpEngine.randomTeleport(player,
-                safe -> startDelayedTeleport(player, safe, "rtp", () -> {
-                    setCooldown(player, cooldownKey);
-                    MessageUtil.send(player, "rtp-success",
-                            MessageUtil.coord("x", safe.getX()),
-                            MessageUtil.coord("y", safe.getY()),
-                            MessageUtil.coord("z", safe.getZ()));
-                }),
-                () -> MessageUtil.send(player, "rtp-failed")
+                delivery -> {
+                    if (report != null) {
+                        report.locationFound();
+                    }
+                    Location safe = delivery.location();
+                    startDelayedTeleport(player, safe, "rtp", () -> {
+                        if (report != null) {
+                            report.finish("success", delivery);
+                        }
+                        setCooldown(player, cooldownKey);
+                        MessageUtil.send(player, "rtp-success",
+                                MessageUtil.coord("x", safe.getX()),
+                                MessageUtil.coord("y", safe.getY()),
+                                MessageUtil.coord("z", safe.getZ()));
+                    }, report);
+                },
+                () -> {
+                    if (report != null) {
+                        report.finish("failed", null);
+                    }
+                    MessageUtil.send(player, "rtp-failed");
+                }
         );
     }
 
@@ -737,6 +759,18 @@ public class TeleportManager {
     // region Delayed Teleport
 
     public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey, @Nullable Runnable onComplete) {
+        startDelayedTeleport(player, destination, commandKey, onComplete, null);
+    }
+
+    /**
+     * Start the countdown for a teleport, optionally carrying a performance report that is written
+     * when the teleport completes or is cancelled.
+     *
+     * @param report the RTP measurement to finish on cancellation, or {@code null} for teleports
+     *               that are not reported
+     */
+    public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey,
+                                     @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report) {
         cancelPendingTeleport(player, false);
         int delaySeconds = readCommandDelay(commandKey);
         if (delaySeconds <= 0) {
@@ -759,9 +793,12 @@ public class TeleportManager {
                 task::tick, task::abandon, 20L, 20L);
         if (scheduled == null) {
             DebugLog.log("teleport", "%s left before the countdown could start", player.getName());
+            if (report != null) {
+                report.finish("cancelled", null);
+            }
             return;
         }
-        pendingTeleports.put(player.getUniqueId(), new PendingTeleport(scheduled, origin));
+        pendingTeleports.put(player.getUniqueId(), new PendingTeleport(scheduled, origin, report));
         showTitleCountdown(player, delaySeconds);
     }
 
@@ -881,6 +918,7 @@ public class TeleportManager {
             return;
         }
         pt.task().cancel();
+        finishReport(pt, "cancelled");
         spawnCancelParticles(player);
         if (sendMessage) {
             DebugLog.log("teleport", "%s cancelled the pending teleport by moving", player.getName());
@@ -894,9 +932,21 @@ public class TeleportManager {
             return;
         }
         pt.task().cancel();
+        finishReport(pt, "cancelled");
         spawnCancelParticles(player);
         DebugLog.log("teleport", "%s cancelled the pending teleport by taking damage", player.getName());
         MessageUtil.send(player, "teleport-cancelled-damage");
+    }
+
+    /**
+     * Close out the performance report carried by a pending teleport, if it has one. Every path
+     * that drops a pending teleport goes through here or through the on-arrival callback, so each
+     * RTP request produces exactly one report.
+     */
+    private void finishReport(@NotNull PendingTeleport pt, @NotNull String result) {
+        if (pt.report() != null) {
+            pt.report().finish(result, null);
+        }
     }
 
     public boolean hasPendingTeleport(@NotNull Player player) {
@@ -958,7 +1008,10 @@ public class TeleportManager {
                 return;
             }
             finished = true;
-            pendingTeleports.remove(player.getUniqueId());
+            PendingTeleport pending = pendingTeleports.remove(player.getUniqueId());
+            if (pending != null) {
+                finishReport(pending, "cancelled");
+            }
             DebugLog.log("teleport", "%s went offline during the countdown; teleport aborted", player.getName());
         }
     }
@@ -972,6 +1025,6 @@ public class TeleportManager {
     /**
      * Pending teleport record.
      */
-    private record PendingTeleport(ScheduledTask task, Location origin) {
+    private record PendingTeleport(ScheduledTask task, Location origin, @Nullable RtpPerformanceReport report) {
     }
 }

@@ -11,7 +11,7 @@
     <packaging>jar</packaging>
 
     <name>EasyTP</name>
-    <description>A lightweight teleport plugin with random teleport and TPA requests for PaperMC and Purpur 1.20.1 - 1.21.11 and 26.1.2 - 26.2</description>
+    <description>A lightweight teleport plugin with random teleport and TPA requests for PaperMC and Purpur 1.20.1 - 1.21.11 and 26.1.2 - 26.3</description>
 
     <properties>
         <!--

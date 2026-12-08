@@ -2,9 +2,9 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.2-9b59b6)](https://purpurmc.org/)
-[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.2-ff9800)](https://papermc.io/software/folia)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.3-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.3-9b59b6)](https://purpurmc.org/)
+[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.3-ff9800)](https://papermc.io/software/folia)
 [![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![Adventure](https://img.shields.io/badge/Adventure-MiniMessage-00bfa5?logo=bookstack)](https://docs.advntr.dev/minimessage/)
@@ -12,7 +12,7 @@
 
 </div>
 
-A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 and 26.1.2 – 26.2 providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
+A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 and 26.1.2 – 26.3 providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
 
 [Features](#features) | [Tech Stack](#tech-stack) | [Project Structure](#project-structure) | [Getting Started](#getting-started) | [Development](#development) | [Build & Deployment](#build--deployment) | [Configuration](#configuration) | [Commands & Permissions](#commands--permissions) | [Core Design](#core-design) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing) | [License](#license)
 
@@ -28,6 +28,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Preload Pool**: Validated locations are pooled ahead of time in hot/cold/candidate tiers, so `/rtp` usually resolves instantly.
 - **Structure RTP (deprecated)**: `/rtp structure <structure>` is disabled by default behind `rtp.structure.enabled` and is slated for removal.
 - **World Border Aware**: Out-of-border coordinates are rejected before any validation work.
+- **Per-request performance line**: every `/rtp` writes a `[RTP-PERF]` console line with its search and total duration, process CPU time and load, heap usage, TPS and average tick time. On by default; disable with `rtp.performance-report.enabled: false`.
 - **Unsafe Block Filter**: Configurable list of blocks considered unsafe for landing.
 - **Liquid Avoidance**: Optionally disallow teleportation onto water, lava, kelp, and bubble columns.
 
@@ -117,7 +118,7 @@ GUI, even though you can still browse the list.
 
 | Category | Technology | Version |
 |----------|------------|---------|
-| Platform | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 and 26.1.2 – 26.2 |
+| Platform | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 and 26.1.2 – 26.3 |
 | Language | Java | 17+ (runs on the Java 21/25 servers of newer releases) |
 | Build Tool | Maven | 3.9+ |
 | Core API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT (pinned, oldest supported) |
@@ -128,8 +129,8 @@ GUI, even though you can still browse the list.
 | Server | Status | Notes |
 |--------|--------|-------|
 | **PaperMC 1.20.1 – 1.21.11** | Supported | Compiled against the 1.20.1 API and shipped as Java 17 bytecode, so the same JAR loads on every release in this range (and on the Java 21 runtime required by 1.21.x). |
-| **PaperMC 26.1.2 – 26.2** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.2. |
-| **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.2** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
+| **PaperMC 26.1.2 – 26.3** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.3. |
+| **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.3** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
 | **Folia** | Supported | Declares `folia-supported: true` and uses only the region-aware schedulers that Paper and Folia share. See [Folia Support](#folia-support). |
 
 ### Cross-version support
@@ -148,7 +149,7 @@ One JAR serves the whole range, and the build is deliberately pinned to the **ol
   (1.20.5). Referencing either name directly would either fail to compile or throw
   `NoSuchFieldError` on half the supported range.
 
-The sources are additionally verified to compile against `1.21.11` and `26.1.2` APIs (see
+The sources are additionally verified to compile against `1.21.11`, `26.1.2` and `26.3` APIs (see
 [Development](#development)), and the resulting JAR is tested on real servers:
 
 | Server | Build tested | What was verified |
@@ -156,6 +157,7 @@ The sources are additionally verified to compile against `1.21.11` and `26.1.2` 
 | Paper 1.20.1 | 196 | Plugin enables, `/easytp reload`, SQLite `data.db` created, inventory / title / item meta / PDC / MiniMessage / particle calls all succeed |
 | Paper 1.21.11 | 132 | Same checks, plus the same JAR loads through Paper's plugin remapper |
 | Paper 26.2 | 135 | Same checks against the Adventure 5 runtime |
+| Paper 26.3 | 273 | Same checks against the Adventure 5 runtime, plus the performance-report sampler |
 
 ---
 
@@ -202,7 +204,7 @@ EasyTP/
 
 ### Prerequisites
 
-- **Server**: PaperMC, Purpur or Folia 1.20.1 – 1.21.11 or 26.1.2 – 26.2
+- **Server**: PaperMC, Purpur or Folia 1.20.1 – 1.21.11 or 26.1.2 – 26.3
 - **Java**: OpenJDK 17 or newer (the server's own Java requirement applies: 17 for 1.20.1, 21 for
   1.21.x, 25 for 26.x)
 - **Build Tool**: Maven 3.9+ (only if building from source)
@@ -238,8 +240,9 @@ On first startup, the plugin generates:
 | `mvn -o clean package` | Build offline (skips remote metadata checks) |
 | `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | Cross-check the sources against the 1.21.11 API |
 | `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | Cross-check the sources against the 26.1.2 API |
+| `mvn clean compile -Dpaper.api.version=26.3.build.273-stable -Dmaven.compiler.release=25` | Cross-check the sources against the 26.3 API |
 
-> **Cross-version check.** The two extra commands do not produce the shipped JAR; they prove that
+> **Cross-version check.** The extra commands do not produce the shipped JAR; they prove that
 > every symbol the sources reference still exists on the newer API lines. If a future release
 > removes something the plugin uses, the matching command fails at compile time instead of the JAR
 > throwing `NoSuchMethodError` on a player's server. Remember to run `mvn clean package` afterwards,
@@ -327,6 +330,7 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `commands.<command>.cooldown` | `rtp` 15, `tpa`/`tphere` 15, others 0 | Cooldown in seconds, counted per player |
 | `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5, `home` 3 | Countdown in seconds |
 | `rtp.enabled` | `true` | Master switch for `/rtp` |
+| `rtp.performance-report.enabled` | `true` | Print one `[RTP-PERF]` line per `/rtp` with its duration and resource cost |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | Fallback band, used only when `ring-zones` is absent |
 | `rtp.overworld-surface-only` | `true` | Require open sky above the landing spot in the Overworld |
 | `rtp.max-scan-depth` | `16` | Blocks scanned downward from the surface |
@@ -539,12 +543,46 @@ On a Folia server, prefer a smaller `ring-zones` range than you would use on Pap
 
 **Problem**: `UnsupportedClassVersionError` during build.
 
-**Solution**: Install JDK 25 and set `JAVA_HOME` accordingly.
+**Solution**: Install JDK 17 or newer and set `JAVA_HOME` accordingly. The plugin ships Java 17
+bytecode; the server's own requirement is higher (21 for 1.21.x, 25 for 26.x).
 
 ```bash
 java -version
-# Expected: openjdk version "25" or higher
+# Expected: openjdk version "17" or higher
 ```
+
+### RTP Performance Report
+
+Every `/rtp` writes one line to the server console when it finishes, whether it succeeded, failed or
+was cancelled. It is on by default and can be switched off with
+`rtp.performance-report.enabled: false`:
+
+```
+[RTP-PERF] player=Steve world=world result=success source=cold_pool dest=world[1432.5, 71.0, -388.5]
+  search=487.3ms total=5.51s cpu=96.4ms(1.7% of wall) cpuLoad=8.4%
+  heap=1024MB/4096MB(delta=+37MB) tps=19.99/20.00/20.00 mspt=2.9ms online=4
+```
+
+The line is emitted as a single log record; it is wrapped here for readability.
+
+| Field | Meaning |
+|-------|---------|
+| `result` | `success`, `failed` (no safe location) or `cancelled` (countdown interrupted by movement, damage, quit or shutdown) |
+| `search` | Command → safe location found. This is the part the plugin controls: pool hit, chunk load and queue wait. `n/a` when the request failed before a location was found |
+| `total` | Command → player actually arrived, so it includes the configured countdown delay |
+| `source` | `hot_pool` = the chunk was already loaded, delivery needed no load; `cold_pool` = one chunk load before delivery; `-` when nothing was delivered |
+| `cpu` | Process CPU time consumed between start and finish, and its share of the wall-clock window. It can exceed 100% because the figure sums every server thread (terrain generation is multi-threaded). `n/a` for requests shorter than 250 ms, where a process-wide counter cannot be attributed meaningfully |
+| `cpuLoad` | Process CPU load sampled at completion |
+| `heap` | Used / max heap, and the change since the request started |
+| `tps` | Server TPS over 1 / 5 / 15 minutes |
+| `mspt` | Average tick time in milliseconds |
+| `online` | Players online when the report was written |
+
+CPU and heap figures are process-wide, not per-request: chunk loading and terrain generation run on
+the server's chunk worker threads, so there is no single thread to attribute them to. Read them as
+"what the server was doing while this teleport ran". A small `search` with `cpu` close to zero is a
+pool hit that merely waited out the countdown; a large `cpu` share or a rising `mspt` means the
+search itself was expensive.
 
 ### Diagnosing With Debug Logging
 

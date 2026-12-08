@@ -2,9 +2,9 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.2-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.2-9b59b6)](https://purpurmc.org/)
-[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.2-ff9800)](https://papermc.io/software/folia)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.3-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.3-9b59b6)](https://purpurmc.org/)
+[![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.3-ff9800)](https://papermc.io/software/folia)
 [![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![Adventure](https://img.shields.io/badge/Adventure-MiniMessage-00bfa5?logo=bookstack)](https://docs.advntr.dev/minimessage/)
@@ -12,7 +12,7 @@
 
 </div>
 
-适用于 PaperMC、Purpur 与 Folia 1.20.1 – 1.21.11 以及 26.1.2 – 26.2 的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
+适用于 PaperMC、Purpur 与 Folia 1.20.1 – 1.21.11 以及 26.1.2 – 26.3 的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
 
 [功能特性](#功能特性) | [技术栈](#技术栈) | [项目结构](#项目结构) | [快速开始](#快速开始) | [开发](#开发) | [构建与部署](#构建与部署) | [配置](#配置) | [命令与权限](#命令与权限) | [核心设计](#核心设计) | [故障排除](#故障排除) | [贡献](#贡献) | [许可证](#许可证)
 
@@ -28,6 +28,7 @@
 - **预载池**：安全位置提前进入热/冷/候选三级池，因此 `/rtp` 通常能立即返回。
 - **结构 RTP（已废弃）**：`/rtp structure <structure>` 由 `rtp.structure.enabled` 控制，默认关闭，并计划移除。
 - **世界边界感知**：越界坐标在任何校验之前就被丢弃。
+- **单次性能日志**：每次 `/rtp` 都会输出一行 `[RTP-PERF]` 控制台日志，包含搜索与总耗时、进程 CPU 时间与负载、堆内存、TPS 与平均 tick 耗时。默认开启，可用 `rtp.performance-report.enabled: false` 关闭。
 - **不安全方块过滤**：可配置被视为不安全落脚点的方块列表。
 - **液体规避**：可选禁止传送到水、岩浆、海带和气泡柱上。
 
@@ -112,7 +113,7 @@
 
 | 类别 | 技术 | 版本 |
 |------|------|------|
-| 平台 | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 与 26.1.2 – 26.2 |
+| 平台 | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 与 26.1.2 – 26.3 |
 | 语言 | Java | 17+（在更新版本的 Java 21/25 服务端上同样运行） |
 | 构建工具 | Maven | 3.9+ |
 | 核心 API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT（已固定，最低支持版本） |
@@ -123,8 +124,8 @@
 | 服务端 | 状态 | 说明 |
 |--------|------|------|
 | **PaperMC 1.20.1 – 1.21.11** | 支持 | 以 1.20.1 API 编译并产出 Java 17 字节码，因此同一个 JAR 可在该区间的所有版本上加载（也能运行在 1.21.x 所需的 Java 21 上）。 |
-| **PaperMC 26.1.2 – 26.2** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.2 上全部仍然存在。 |
-| **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.2** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
+| **PaperMC 26.1.2 – 26.3** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.3 上全部仍然存在。 |
+| **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.3** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
 | **Folia** | 支持 | 已声明 `folia-supported: true`，且只使用 Paper 与 Folia 共有的区域感知调度器。见下方 [Folia 支持](#folia-支持)。 |
 
 ### 跨版本支持
@@ -140,7 +141,7 @@
   `SMOKE_NORMAL` / `FIREWORKS_SPARK` / `VILLAGER_HAPPY` 四个粒子（1.20.5）。若直接引用其中任一
   名称，要么无法编译，要么会在另一半版本区间抛 `NoSuchFieldError`。
 
-源码另外已验证可在 `1.21.11` 与 `26.1.2` API 下编译通过（见 [开发](#开发)），产物也在真实服务端上
+源码另外已验证可在 `1.21.11`、`26.1.2` 与 `26.3` API 下编译通过（见 [开发](#开发)），产物也在真实服务端上
 做过加载测试：
 
 | 服务端 | 测试构建号 | 验证内容 |
@@ -148,6 +149,7 @@
 | Paper 1.20.1 | 196 | 插件正常启用、`/easytp reload`、创建 SQLite `data.db`，以及背包 / 标题 / 物品元数据 / PDC / MiniMessage / 粒子调用全部成功 |
 | Paper 1.21.11 | 132 | 同上，且同一个 JAR 能通过 Paper 的插件重映射器加载 |
 | Paper 26.2 | 135 | 同上，运行于 Adventure 5 运行时 |
+| Paper 26.3 | 273 | 同上，运行于 Adventure 5 运行时，并额外验证了性能报告的采样与输出 |
 
 ---
 
@@ -194,7 +196,7 @@ EasyTP/
 
 ### 前置条件
 
-- **服务器**：PaperMC、Purpur 或 Folia 1.20.1 – 1.21.11 或 26.1.2 – 26.2
+- **服务器**：PaperMC、Purpur 或 Folia 1.20.1 – 1.21.11 或 26.1.2 – 26.3
 - **Java**：OpenJDK 17 或更新版本（以服务端自身要求为准：1.20.1 为 17，1.21.x 为 21，26.x 为 25）
 - **构建工具**：Maven 3.9+（仅从源码构建时需要）
 
@@ -229,8 +231,9 @@ cp target/easytp-1.1.0.jar /path/to/server/plugins/
 | `mvn -o clean package` | 离线构建（跳过远程元数据检查） |
 | `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | 用 1.21.11 API 交叉验证源码 |
 | `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | 用 26.1.2 API 交叉验证源码 |
+| `mvn clean compile -Dpaper.api.version=26.3.build.273-stable -Dmaven.compiler.release=25` | 用 26.3 API 交叉验证源码 |
 
-> **跨版本校验。** 后两条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
+> **跨版本校验。** 后几条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
 > API 系列上仍然存在。如果将来的版本移除了插件用到的 API，对应命令会在编译期失败，而不是让
 > JAR 在玩家的服务端上抛 `NoSuchMethodError`。跑完这两条后记得重新执行 `mvn clean package`，
 > 否则 `target/classes` 里留下的是针对新 API 编译的产物。
@@ -316,6 +319,7 @@ mvn clean package
 | `commands.<command>.cooldown` | `rtp` 15、`tpa`/`tphere` 15、其余 0 | 冷却秒数，按玩家独立计时 |
 | `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5、`home` 3 | 倒计时秒数 |
 | `rtp.enabled` | `true` | `/rtp` 总开关 |
+| `rtp.performance-report.enabled` | `true` | 每次 `/rtp` 输出一行 `[RTP-PERF]`，含耗时与资源开销 |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | 回退距离范围，仅在未配置 `ring-zones` 时使用 |
 | `rtp.overworld-surface-only` | `true` | 主世界是否要求落点上方露天 |
 | `rtp.max-scan-depth` | `16` | 从地表向下扫描的最大格数 |
@@ -517,12 +521,43 @@ Paper 与 Folia **共有**的四个调度器：
 
 **问题**：构建时出现 `UnsupportedClassVersionError`。
 
-**解决**：安装 JDK 25 并正确设置 `JAVA_HOME`。
+**解决**：安装 JDK 17 或更新版本并正确设置 `JAVA_HOME`。插件产出的是 Java 17 字节码，而服务端
+自身要求更高（1.21.x 为 21，26.x 为 25）。
 
 ```bash
 java -version
-# 预期：openjdk version "25" 或更高
+# 预期：openjdk version "17" 或更高
 ```
+
+### RTP 性能报告
+
+每次 `/rtp` 结束后都会向服务端控制台写一行日志，无论成功、失败还是被取消。该功能默认开启，可用
+`rtp.performance-report.enabled: false` 关闭：
+
+```
+[RTP-PERF] player=Steve world=world result=success source=cold_pool dest=world[1432.5, 71.0, -388.5]
+  search=487.3ms total=5.51s cpu=96.4ms(1.7% of wall) cpuLoad=8.4%
+  heap=1024MB/4096MB(delta=+37MB) tps=19.99/20.00/20.00 mspt=2.9ms online=4
+```
+
+实际输出是一条完整日志记录，此处为便于阅读而换行。
+
+| 字段 | 含义 |
+|------|------|
+| `result` | `success`（成功）、`failed`（找不到安全点）、`cancelled`（倒计时被移动、受伤、退出或关服打断） |
+| `search` | 从命令执行到找到安全点，即插件真正控制的部分：预载池命中、区块加载与排队等待。未找到位置就失败时为 `n/a` |
+| `total` | 从命令执行到玩家真正落地，因此包含配置的倒计时 |
+| `source` | `hot_pool` 表示区块已加载、投递无需再加载；`cold_pool` 表示投递前加载了一个区块；未投递时为 `-` |
+| `cpu` | 从开始到结束时进程消耗的 CPU 时间，以及它占墙钟时间的比例。该值可能超过 100%，因为它汇总了服务端所有线程（地形生成是多线程的）。短于 250ms 的请求显示 `n/a`，因为进程级计数无法有意义地归因到这么短的窗口 |
+| `cpuLoad` | 结束采样时的进程 CPU 负载 |
+| `heap` | 已用 / 最大堆内存，以及相对请求开始时的变化量 |
+| `tps` | 服务端 1 / 5 / 15 分钟 TPS |
+| `mspt` | 平均每 tick 耗时（毫秒） |
+| `online` | 写报告时的在线玩家数 |
+
+CPU 与堆内存是**进程级**数据而非单次请求独占：区块加载与地形生成跑在服务端的区块工作线程上，
+不存在可归属的单一请求线程。请把它们理解为"这次传送进行时服务端在忙什么"：`search` 很小且
+`cpu` 接近 0，说明只是命中预载池后在等倒计时；`cpu` 占比明显或 `mspt` 升高，则说明搜索本身很重。
 
 ### 用调试日志定位问题
 

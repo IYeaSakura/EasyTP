@@ -171,10 +171,26 @@ public class RtpEngine {
     }
 
     /**
+     * Where a delivered location came from.
+     */
+    public enum Source {
+        /** Already validated and its chunk was still loaded, so delivery needed no chunk load. */
+        HOT_POOL,
+        /** Validated earlier, but the chunk had to be loaded again before delivery. */
+        COLD_POOL
+    }
+
+    /**
+     * A validated location handed to the requester, together with how it was obtained.
+     */
+    public record Delivery(@NotNull Location location, @NotNull Source source) {
+    }
+
+    /**
      * Main entry point for a player-initiated random teleport.
      * The success callback is executed on the main thread.
      */
-    public void randomTeleport(@NotNull Player player, @NotNull Consumer<Location> onSuccess, @NotNull Runnable onFailure) {
+    public void randomTeleport(@NotNull Player player, @NotNull Consumer<Delivery> onSuccess, @NotNull Runnable onFailure) {
         if (!running) {
             onFailure.run();
             return;
@@ -192,7 +208,7 @@ public class RtpEngine {
         if (hot != null) {
             statServedHot.increment();
             DebugLog.log("rtp", "%s served from the hot pool at %s", player.getName(), formatLocation(hot));
-            onSuccess.accept(hot);
+            onSuccess.accept(new Delivery(hot, Source.HOT_POOL));
             return;
         }
 
@@ -204,7 +220,7 @@ public class RtpEngine {
                     player.getName(), cold.worldName(), (int) cold.x(), (int) cold.z());
             // A pooled location can go stale while the pool sits idle (its chunk unloads, or the
             // terrain changed). Fall back to generating a fresh one rather than failing outright.
-            loadAndDeliver(player, cold, onSuccess, () -> {
+            loadAndDeliver(player, cold, location -> onSuccess.accept(new Delivery(location, Source.COLD_POOL)), () -> {
                 statStaleFallbacks.increment();
                 DebugLog.log("rtp", "%s: pooled location %s[%d, %d] no longer validates; generating a fresh one",
                         player.getName(), cold.worldName(), (int) cold.x(), (int) cold.z());
@@ -222,7 +238,7 @@ public class RtpEngine {
      * produce a location within {@code rtp.pool.player-wait-timeout-seconds}.
      */
     private void enqueueForFreshLocation(@NotNull Player player, @NotNull World world, @NotNull RtpPool pool,
-                                         @NotNull Consumer<Location> onSuccess, @NotNull Runnable onFailure) {
+                                         @NotNull Consumer<Delivery> onSuccess, @NotNull Runnable onFailure) {
         if (!pool.queuePlayer(player, pool.currentGeneration())) {
             statQueueRejected.increment();
             DebugLog.log("rtp", "%s: RTP queue is full (max %d); failing the request",
@@ -641,13 +657,15 @@ public class RtpEngine {
         }
         Location hot = tryHotPool(world, pool);
         if (hot != null) {
-            callback.onSuccess().accept(hot);
+            callback.onSuccess().accept(new Delivery(hot, Source.HOT_POOL));
             DebugLog.log("rtp", "fulfilled waiting player %s from the hot pool", player.getName());
             return;
         }
         RtpLocation cold = pool.pollCold();
         if (cold != null) {
-            loadAndDeliver(player, cold, callback.onSuccess(), callback.onFailure());
+            loadAndDeliver(player, cold,
+                    location -> callback.onSuccess().accept(new Delivery(location, Source.COLD_POOL)),
+                    callback.onFailure());
             return;
         }
         // No location available right now; restore the callback and player for the next fulfilled location.
@@ -949,6 +967,6 @@ public class RtpEngine {
 
     // endregion
 
-    private record RtpCallback(@NotNull Consumer<Location> onSuccess, @NotNull Runnable onFailure) {
+    private record RtpCallback(@NotNull Consumer<Delivery> onSuccess, @NotNull Runnable onFailure) {
     }
 }
