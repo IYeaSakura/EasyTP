@@ -496,13 +496,6 @@ public class TeleportManager {
         return name.chars().noneMatch(c -> c == '.' || c == '/' || Character.isWhitespace(c));
     }
 
-    @NotNull
-    public HomeRepository getHomeRepository() {
-        // Kept for the database-backed code paths only. Gameplay code must not call this: on the
-        // region thread every statement here is a stall, which is what loadHome/loadHomes prevent.
-        return homeRepository;
-    }
-
     // endregion
 
     // region Cooldown
