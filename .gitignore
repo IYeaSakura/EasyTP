@@ -14,5 +14,9 @@ benchmarks/EasyTPBench.jar
 # regenerable coordinate dumps from the benchmark (~2.3 MB each)
 docs/bench/*/spiral_*.csv
 
+# the handover / architecture notes are local working material, kept out of
+# version control on purpose; nothing shipped or built depends on this file
+/docs/handover.md
+
 # bytecode from the analysis scripts in docs/
 __pycache__/

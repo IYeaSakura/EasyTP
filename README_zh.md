@@ -228,8 +228,6 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 
 ## 开发
 
-> 贡献者交接文档（架构、验证方法、路线图）：[docs/handover.md](docs/handover.md)。
-
 ### 构建命令
 
 | 命令 | 说明 |
@@ -250,7 +248,7 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 > **测试覆盖到哪。** `mvn test` 用 JUnit 5 对临时目录里的**真实 SQLite 文件**跑：建表、WAL、
 > 事务提交与回滚、家数据 CRUD 契约、每玩家家数量限额。`sqlite-jdbc` 与 JUnit 都是 `test` scope，
 > 不进 JAR。RTP 引擎、GUI 与线程跳转仍无自动化覆盖——插件只能在真实服务端上做端到端验证，
-> 构建通过≠可以上线，起服 smoke 见 [docs/handover.md](docs/handover.md)。
+> 构建通过≠可以上线，仍需在真实 Paper 服务端上跑一次 smoke。
 
 ### 代码风格
 
@@ -351,7 +349,7 @@ mvn clean package
 | `rtp.unsafe-blocks` | 岩浆、仙人掌、火…… | 永远不会被视为安全落脚点的方块 |
 | `rtp.structure.max-safe-distance` | `256` | 在目标结构周围的搜索半径 |
 | `rtp.structure.enabled` | `false` | 已废弃的结构传送，默认关闭 |
-| `home.max-homes` | `5` | 每位玩家最大家数量 |
+| `home.max-homes` | `5` | 每位玩家的家数量上限。**全局值**：按权限分级（`easytp.max-homes.<n>`）尚未实现 |
 | `tpa.enabled` | `true` | TPA 请求总开关 |
 | `tpa.timeout` | `30` | 待处理请求的过期秒数 |
 | `teleport.show-title` | `true` | 屏幕标题倒计时 |

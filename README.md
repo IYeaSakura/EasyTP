@@ -237,8 +237,6 @@ On first startup, the plugin generates:
 
 ## Development
 
-> Contributor handover notes (architecture, verification, roadmap; written in Chinese): [docs/handover.md](docs/handover.md).
-
 ### Build Commands
 
 | Command | Description |
@@ -262,8 +260,8 @@ On first startup, the plugin generates:
 > directory: schema creation, WAL, transaction commit and rollback, the home CRUD contract and the
 > per-player home limit. `sqlite-jdbc` and JUnit are `test`-scoped and never enter the JAR. The RTP
 > engine, the GUI and the thread-handoff paths still have no automated coverage — the plugin can only
-> be verified end to end on a live server, so a green build is not a substitute for the smoke run
-> described in [docs/handover.md](docs/handover.md).
+> be verified end to end on a live server, so a green build is not a substitute for a smoke run
+> against a real Paper server.
 
 ### Code Style
 
@@ -364,7 +362,7 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `rtp.unsafe-blocks` | lava, cactus, fire, … | Blocks that are never a safe floor |
 | `rtp.structure.max-safe-distance` | `256` | Search radius around a target structure |
 | `rtp.structure.enabled` | `false` | Deprecated structure RTP. Off by default |
-| `home.max-homes` | `5` | Homes per player |
+| `home.max-homes` | `5` | Homes per player. **Global value** — per-permission limits (`easytp.max-homes.<n>`) are not implemented yet |
 | `tpa.enabled` | `true` | Master switch for TPA requests |
 | `tpa.timeout` | `30` | Seconds before a pending request expires |
 | `teleport.show-title` | `true` | On-screen title countdown |
