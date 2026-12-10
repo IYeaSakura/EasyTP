@@ -49,6 +49,7 @@ console:
     folder-found: "使用 EssentialsX 数据目录：%s"
     folder-missing: "未找到 EssentialsX 数据目录；已查找：%s"
     completed: "EssentialsX 导入结束：%s"
+    players-unmatched: "有 %d 名玩家无法识别，其家未被导入：%s"
     import-failed: "EssentialsX 导入失败：%s"
     usermap-unreadable: "无法读取 EssentialsX 的 usermap.csv：%s"
     offline-players-unavailable: "无法列出离线玩家：%s"

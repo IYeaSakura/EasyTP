@@ -51,6 +51,7 @@
 
 ### 从 EssentialsX 迁移
 - **/easytp migrate-essentials [dry-run]**：把 EssentialsX 里的家导入 EasyTP（权限 `easytp.admin.migrate`，默认 `op`），控制台同样可用。
+- **仅限管理员**：整条 `/easytp` 命令由 `easytp.admin.access` 门禁（默认 `op`）把守。没有它的玩家既看不到这条命令，也执行不了——导数据同样不行。
 - **数据在哪**：EssentialsX 为每位玩家在 `plugins/Essentials/userdata` 下存一个 YAML 文件。该目录会被自动发现；`migration.essentials.folder` 可以覆盖它，也可以直接指向 `userdata` 目录或填写绝对路径。
 - **两种格式都读**：EssentialsX 2.20 及以后的文件以玩家 UUID 命名、世界以 UUID 记录；更早的文件以玩家名命名、世界以名称记录。两者都能导入；若世界后来改过名，也能通过 UUID 找到。
 - **只读**：不会向 EssentialsX 写回任何东西，也不移动或删除任何文件，因此可以重复导入，也便于两边对照。
@@ -58,6 +59,7 @@
 - **试运行**：加 `dry-run` 只会报告结果，不写入任何数据。
 - **改名**：EssentialsX 允许 EasyTP 不接受的名字，比如文件夹家 `base/room`，这类家会导入为 `base_room`，并在结果里报告改名。
 - **跳过的家**：所在世界未加载的家无法传送，会被跳过；服务器不认识的玩家的家同样跳过。
+- **覆盖所有玩家**：导入会遍历 EssentialsX 目录下的每一个玩家文件，不只是在线玩家。结果会说明其中有多少名玩家被同步（`已同步 14/16 名玩家`），无法匹配到 UUID 的玩家会按名字列出——这些人的家仍只留在 EssentialsX 里。
 - **超出上限**：超过 `home.max-homes` 的家照样导入——玩家本来就有的家不会被收走——但在删掉一个之前，该玩家不能再新建家。
 
 ### 主城与出生点
@@ -437,8 +439,24 @@ mvn clean package
 | `easytp.command.sethub` | `op` | 使用 `/sethub` 创建或移动主城 |
 | `easytp.command.delhub` | `op` | 使用 `/delhub` 删除主城 |
 | `easytp.admin.bypass-cooldown` | `op` | 绕过所有传送冷却 |
+| `easytp.admin` | `op` | 完整管理权限：`/easytp` 的全部子命令 |
+| `easytp.admin.access` | `op` | 命令级门禁：能否使用 `/easytp` |
 | `easytp.admin.reload` | `op` | 使用 `/easytp reload` |
 | `easytp.admin.migrate` | `op` | 使用 `/easytp migrate-essentials` |
+
+`/easytp` 的三个权限构成一个小层级，上表的顺序即是它们的关系：
+
+- `easytp.admin.access` 是**门禁**。`/easytp` 把它挂在命令上，没有它这条命令既不列出也执行不了。
+  它本身不授予任何子操作。
+- `easytp.admin.reload` 与 `easytp.admin.migrate` 把门禁列为 child，因此只能重载配置的管理员依然
+  能敲开这条命令——而导数据依然不在其列。
+- `easytp.admin` 是整套权限，一次给全：门禁与两个子命令都包含在内。
+
+门禁刻意不与两个子命令权限共用前缀：权限插件会把 `easytp.admin` 视作 `easytp.admin.migrate` 的
+父节点，并在给出父节点时一并给出子节点，那样单个子命令就会悄悄变成整套权限。
+
+若你的权限插件不理会 plugin.yml 里的 children 关系（LuckPerms 只在关闭
+`apply-bukkit-child-permissions` 时才会这样），请把 `easytp.admin.access` 与要授予的子命令一起给。
 
 ### 管理员命令
 
@@ -448,6 +466,8 @@ mvn clean package
 | `/delhub [name]` | `easytp.command.delhub` | 删除主城（控制台可用） |
 | `/easytp reload` | `easytp.admin.reload` | 重新读取 `config.yml` 与语言文件 |
 | `/easytp migrate-essentials [dry-run]` | `easytp.admin.migrate` | 导入 EssentialsX 里的家（控制台可用） |
+
+两条 `/easytp` 子命令都还需要门禁 `easytp.admin.access`；控制台本身就是 OP，两条都能执行。
 
 ### 热重载
 

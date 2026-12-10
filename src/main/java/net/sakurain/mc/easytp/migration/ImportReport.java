@@ -11,13 +11,22 @@ import java.util.List;
  * <p>The counters are deliberately separate instead of one "processed" number: an administrator
  * looking at the result needs to know whether a home was written, refused because it already
  * existed, or refused because its world is not on the server.</p>
+ *
+ * <p>The player counters answer the question the import is really asked: did it reach <em>every</em>
+ * player? {@link #playersFound()} is how many player files EssentialsX had, {@link #players()} is how
+ * many of them were identified and therefore imported, and {@link #playersSkipped()} is how many
+ * could not be matched to a UUID at all — those players keep their homes in EssentialsX only.</p>
  */
 public final class ImportReport {
 
     /** How many notes are kept; the rest are only counted. */
     private static final int MAX_NOTES = 50;
 
+    /** How many unmatched player names are kept; the rest are only counted. */
+    private static final int MAX_UNMATCHED_NAMES = 20;
+
     private int filesScanned;
+    private int playersFound;
     private int players;
     private int playersSkipped;
     private int homesFound;
@@ -32,6 +41,7 @@ public final class ImportReport {
     private int failed;
 
     private final List<String> notes = new ArrayList<>();
+    private final List<String> unmatchedPlayers = new ArrayList<>();
 
     /**
      * Record a detail worth showing to the administrator.
@@ -42,6 +52,39 @@ public final class ImportReport {
         if (notes.size() < MAX_NOTES) {
             notes.add(note);
         }
+    }
+
+    /**
+     * Record a player whose identity could not be established.
+     *
+     * <p>Only the first few names are kept; the count in {@link #playersSkipped()} is the truth, the
+     * list is there so an administrator can see <em>who</em> was missed.</p>
+     *
+     * @param player a readable description of the player
+     */
+    public void addUnmatchedPlayer(@NotNull String player) {
+        if (unmatchedPlayers.size() < MAX_UNMATCHED_NAMES) {
+            unmatchedPlayers.add(player);
+        }
+    }
+
+    /**
+     * The players that could not be matched to a UUID.
+     *
+     * @return the names, possibly fewer than {@link #playersSkipped()}
+     */
+    @NotNull
+    public List<String> unmatchedPlayers() {
+        return List.copyOf(unmatchedPlayers);
+    }
+
+    /**
+     * Whether the list of unmatched players was cut short.
+     *
+     * @return true when there are more unmatched players than the report names
+     */
+    public boolean unmatchedPlayersTruncated() {
+        return playersSkipped > unmatchedPlayers.size();
     }
 
     /**
@@ -71,7 +114,9 @@ public final class ImportReport {
     @NotNull
     public String summary() {
         return "files=" + filesScanned
+                + " playersFound=" + playersFound
                 + " players=" + players
+                + " unmatched=" + playersSkipped
                 + " imported=" + imported
                 + " updated=" + updated
                 + " skipped=" + skipped()
@@ -88,6 +133,24 @@ public final class ImportReport {
         this.filesScanned = value;
     }
 
+    /**
+     * How many player files the EssentialsX installation had.
+     *
+     * @return the number of players found
+     */
+    public int playersFound() {
+        return playersFound;
+    }
+
+    public void playersFound(int value) {
+        this.playersFound = value;
+    }
+
+    /**
+     * How many players were identified and therefore imported.
+     *
+     * @return the number of players that were synced
+     */
     public int players() {
         return players;
     }
@@ -96,6 +159,11 @@ public final class ImportReport {
         this.players = value;
     }
 
+    /**
+     * How many players could not be matched to a UUID.
+     *
+     * @return the number of players that were skipped
+     */
     public int playersSkipped() {
         return playersSkipped;
     }

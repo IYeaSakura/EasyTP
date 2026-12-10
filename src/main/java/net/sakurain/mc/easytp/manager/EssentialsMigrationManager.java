@@ -95,6 +95,9 @@ public class EssentialsMigrationManager {
                 ImportReport report = new EssentialsImporter(repository, worlds, names)
                         .importFrom(userData, overwrite, dryRun, maxHomes);
                 ConsoleLog.info("migration.completed", report.summary());
+                if (report.playersSkipped() > 0) {
+                    ConsoleLog.info("migration.players-unmatched", report.playersSkipped(), unmatchedNames(report));
+                }
                 sendReport(sender, report, dryRun);
             } catch (RuntimeException e) {
                 ConsoleLog.severe("migration.import-failed", String.valueOf(e.getMessage()));
@@ -278,14 +281,25 @@ public class EssentialsMigrationManager {
 
     /**
      * Send the result of the import back to whoever asked for it.
+     *
+     * <p>The report states how many of the players EssentialsX knew were actually synced. A player
+     * that could not be matched to a UUID keeps their homes in EssentialsX only, and an
+     * administrator who cannot see that list will believe the migration reached everyone.</p>
      */
     private void sendReport(@NotNull CommandSender sender, @NotNull ImportReport report, boolean dryRun) {
         runOnSenderThread(sender, () -> {
             MessageUtil.send(sender, "migrate-finished",
+                    Placeholder.unparsed("players", String.valueOf(report.players())),
+                    Placeholder.unparsed("found", String.valueOf(report.playersFound())),
                     Placeholder.unparsed("imported", String.valueOf(report.imported())),
                     Placeholder.unparsed("updated", String.valueOf(report.updated())),
                     Placeholder.unparsed("skipped", String.valueOf(report.skipped())),
                     Placeholder.unparsed("failed", String.valueOf(report.failed())));
+            if (report.playersSkipped() > 0) {
+                MessageUtil.send(sender, "migrate-unmatched",
+                        Placeholder.unparsed("count", String.valueOf(report.playersSkipped())),
+                        Placeholder.unparsed("names", unmatchedNames(report)));
+            }
             if (dryRun) {
                 MessageUtil.send(sender, "migrate-dry-run");
             }
@@ -293,6 +307,18 @@ public class EssentialsMigrationManager {
                 MessageUtil.send(sender, "migrate-detail", Placeholder.unparsed("detail", note));
             }
         });
+    }
+
+    /**
+     * The names of the players that could not be matched to a UUID.
+     *
+     * @param report what the import did
+     * @return the names, with a marker when the list was cut short
+     */
+    @NotNull
+    private static String unmatchedNames(@NotNull ImportReport report) {
+        String names = String.join(", ", report.unmatchedPlayers());
+        return report.unmatchedPlayersTruncated() ? names + ", ..." : names;
     }
 
     /**

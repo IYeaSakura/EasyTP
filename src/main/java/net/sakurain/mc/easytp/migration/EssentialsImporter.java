@@ -57,6 +57,7 @@ public final class EssentialsImporter {
         ImportReport report = new ImportReport();
         EssentialsHomeReader.Scan scan = new EssentialsHomeReader().read(userDataFolder);
         report.filesScanned(scan.players().size() + scan.unreadableFiles().size());
+        report.playersFound(scan.players().size());
 
         for (String failure : scan.unreadableFiles()) {
             report.addNote("could not read " + failure);
@@ -66,6 +67,7 @@ public final class EssentialsImporter {
             UUID uuid = resolvePlayer(player);
             if (uuid == null) {
                 report.playersSkipped(report.playersSkipped() + 1);
+                report.addUnmatchedPlayer(describe(player));
                 report.addNote("unknown player '" + describe(player) + "'; their homes were skipped");
                 continue;
             }

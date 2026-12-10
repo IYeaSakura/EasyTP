@@ -51,6 +51,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 
 ### Migrating From EssentialsX
 - **/easytp migrate-essentials [dry-run]**: Import the homes of an EssentialsX installation into EasyTP (permission `easytp.admin.migrate`, default `op`). Works from the console too.
+- **Administrators Only**: The whole `/easytp` command is gated by `easytp.admin.access` (default `op`). A player without it neither sees the command nor gets to run it — the data import included.
 - **Where the Data Lives**: EssentialsX keeps one YAML file per player in `plugins/Essentials/userdata`. That folder is found automatically; `migration.essentials.folder` overrides it and may point at the `userdata` folder itself or at an absolute path.
 - **Both Layouts**: Files from EssentialsX 2.20 and newer are named after the player's UUID and store the world as its UUID, older files are named after the player and store the world by name. Both are read, and a world that is stored by name but was renamed since is still resolved through the world UUID.
 - **Read-Only**: Nothing is written back to EssentialsX and no file is moved or deleted, so the import can be repeated and the two data sets can be compared.
@@ -58,6 +59,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Dry Run**: `dry-run` reports what would happen and writes nothing.
 - **Renamed Homes**: EssentialsX allows names EasyTP does not, such as the folder home `base/room`. Such a home is imported as `base_room` and the rename is reported.
 - **Skipped Homes**: A home in a world that is not loaded cannot be teleported to and is skipped, and so is the home of a player the server does not know.
+- **Every Player**: The import walks every player file the EssentialsX folder holds, not only the players who are online. The report states how many of them were synced (`14/16 players synced`), and a player whose file cannot be matched to a UUID is listed by name — those homes stay in EssentialsX only.
 - **Over the Limit**: Homes above `home.max-homes` are imported anyway — a home the player already had is not taken away — but the player cannot add another one until they delete one.
 
 ### Main Cities & Spawn
@@ -453,8 +455,27 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 | `easytp.command.sethub` | `op` | Create or move a main city with `/sethub` |
 | `easytp.command.delhub` | `op` | Delete a main city with `/delhub` |
 | `easytp.admin.bypass-cooldown` | `op` | Bypass all teleport cooldowns |
+| `easytp.admin` | `op` | The full administrator set: everything `/easytp` can do |
+| `easytp.admin.access` | `op` | The command-level gate: use `/easytp` at all |
 | `easytp.admin.reload` | `op` | Use `/easytp reload` |
 | `easytp.admin.migrate` | `op` | Use `/easytp migrate-essentials` |
+
+The three `/easytp` permissions form a small hierarchy, and the order of the rows above matters:
+
+- `easytp.admin.access` is the **gate**. `/easytp` carries it as its command-level permission, so
+  without it the command is neither listed nor executable. On its own it grants nothing.
+- `easytp.admin.reload` and `easytp.admin.migrate` list the gate as a child, so an administrator
+  who may only reload the configuration can still open the command — while the data import stays
+  out of reach.
+- `easytp.admin` is the whole set at once. It grants the gate and both sub-commands.
+
+The gate deliberately does not share a prefix with the two sub-command permissions: permission
+plugins treat `easytp.admin` as the parent of `easytp.admin.migrate` and hand the child out
+together with the parent, which would quietly turn a single sub-command into the full set.
+
+If your permission plugin ignores the `children` relations of `plugin.yml` — LuckPerms does that
+only when `apply-bukkit-child-permissions` is turned off — grant `easytp.admin.access` next to the
+sub-command you mean to hand out.
 
 ### Admin Commands
 
@@ -464,6 +485,9 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 | `/delhub [name]` | `easytp.command.delhub` | Delete a main city (console allowed) |
 | `/easytp reload` | `easytp.admin.reload` | Re-read `config.yml` and the language files |
 | `/easytp migrate-essentials [dry-run]` | `easytp.admin.migrate` | Import the homes of an EssentialsX installation (console allowed) |
+
+Both `/easytp` sub-commands additionally require the gate `easytp.admin.access`, and the console is
+an operator as well — it can run both.
 
 ### Hot Reload
 

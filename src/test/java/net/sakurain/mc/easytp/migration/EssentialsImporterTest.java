@@ -212,6 +212,39 @@ class EssentialsImporterTest {
 
         assertEquals(1, report.playersSkipped());
         assertEquals(0, report.imported());
+        assertEquals(0, report.players(), "a player that could not be identified is not synced");
+        assertEquals(1, report.playersFound(), "the player file still has to be counted");
+        assertEquals(List.of("Nobody"), report.unmatchedPlayers());
+    }
+
+    @Test
+    void reportsHowManyPlayersWereSynced() throws Exception {
+        write(NOTCH + ".yml", """
+                homes:
+                  default:
+                    world: world
+                    x: 1.0
+                    y: 2.0
+                    z: 3.0
+                """);
+        write("Nobody.yml", """
+                homes:
+                  default:
+                    world: world
+                    x: 4.0
+                    y: 5.0
+                    z: 6.0
+                """);
+
+        ImportReport report = importAll(false, false, 5);
+
+        assertEquals(2, report.playersFound(), "every player file has to be counted");
+        assertEquals(1, report.players(), "only the identified player is synced");
+        assertEquals(1, report.playersSkipped());
+        assertEquals(1, report.imported());
+
+        assertTrue(report.summary().contains("playersFound=2"), report.summary());
+        assertTrue(report.summary().contains("unmatched=1"), report.summary());
     }
 
     @Test

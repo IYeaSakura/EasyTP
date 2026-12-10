@@ -76,7 +76,11 @@ commands:
   easytp:
     description: EasyTP 管理命令
     usage: /easytp reload | /easytp migrate-essentials [dry-run]
-    # 不在命令上声明权限：reload 与 migrate-essentials 的权限不同，由各自检查
+    # 命令级门禁：没有 easytp.admin.access 的玩家既看不到这条命令，也执行不了它。
+    # 门禁节点本身不授予任何子操作；真正决定能做什么的是两个细粒度节点
+    # （easytp.admin.reload / easytp.admin.migrate），它们把门禁节点列为 child，
+    # 这样「只能重载」的管理员也能穿过门禁，而导入数据仍然需要单独授权。
+    permission: easytp.admin.access
 
 permissions:
   easytp.command.rtp:
@@ -127,9 +131,28 @@ permissions:
   easytp.admin.bypass-cooldown:
     description: 跳过传送冷却
     default: op
+  # 完整管理权限：一次性拿到全部子命令。
+  # children 的方向是「父蕴含子」，所以这里列出的每个节点都会随 easytp.admin 一起授予。
+  easytp.admin:
+    description: EasyTP 完整管理权限（/easytp 的全部子命令）
+    default: op
+    children:
+      easytp.admin.access: true
+      easytp.admin.reload: true
+      easytp.admin.migrate: true
+  # 命令级门禁：/easytp 在 plugin.yml 里挂的就是这个节点。
+  # 它本身不授予任何子操作——单独授予它等于只解锁命令、什么都不让做。
+  easytp.admin.access:
+    description: 允许使用 /easytp 管理命令（命令级门禁）
+    default: op
   easytp.admin.reload:
-    description: 重载 EasyTP 配置
+    description: 允许执行 /easytp reload
     default: op
+    # 细粒度权限也要能穿过命令门禁，所以把门禁节点列为 child。
+    children:
+      easytp.admin.access: true
   easytp.admin.migrate:
-    description: 导入其他插件的家数据（/easytp migrate-essentials）
+    description: 允许执行 /easytp migrate-essentials
     default: op
+    children:
+      easytp.admin.access: true

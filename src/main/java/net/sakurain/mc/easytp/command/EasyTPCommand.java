@@ -18,11 +18,24 @@ import java.util.stream.Collectors;
 /**
  * Administrative command: {@code /easytp reload} and {@code /easytp migrate-essentials}.
  *
- * <p>The command itself carries no permission in {@code plugin.yml}; every sub-command checks its
- * own. A single command-level permission cannot express "may reload the configuration but may not
- * import a data set", and the import is the more dangerous of the two.</p>
+ * <p>The command carries a command-level permission ({@code easytp.admin.access}) in
+ * {@code plugin.yml}, so a player without it neither sees the command nor gets to run it. That node
+ * grants nothing by itself: it is only the gate. What a sender may actually do is decided by the
+ * two fine-grained nodes, so an administrator can be allowed to reload the configuration without
+ * being allowed to import a data set — the import is the more dangerous of the two.</p>
+ *
+ * <p>The fine-grained nodes list the gate as a child, which is what lets them through the gate at
+ * all. The gate is deliberately not a prefix of the fine-grained nodes: permission plugins treat a
+ * dotted node as the parent of everything below it, and a gate named {@code easytp.admin} would
+ * hand the whole administrator set to anyone who was granted a single sub-command.</p>
  */
 public class EasyTPCommand implements CommandExecutor, TabCompleter {
+
+    /** Permission that guards the command itself: without it {@code /easytp} is invisible. */
+    private static final String ACCESS_PERMISSION = "easytp.admin.access";
+
+    /** Permission for the full administrator set: both sub-commands. */
+    private static final String ADMIN_PERMISSION = "easytp.admin";
 
     /** Permission for re-reading the configuration. */
     private static final String RELOAD_PERMISSION = "easytp.admin.reload";
@@ -42,6 +55,15 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
+        // Bukkit already refuses the command when the sender lacks the command-level permission.
+        // The check is repeated here so that a server owner who edits the gate out of plugin.yml
+        // does not quietly turn the command into a public one.
+        if (!sender.hasPermission(ACCESS_PERMISSION)) {
+            MessageUtil.send(sender, "admin-no-permission",
+                    Placeholder.unparsed("permission", ACCESS_PERMISSION));
+            return true;
+        }
+
         if (args.length == 0) {
             MessageUtil.send(sender, "admin-usage");
             return true;
@@ -63,8 +85,9 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
             MessageUtil.send(sender, "reload-usage");
             return;
         }
-        if (!sender.hasPermission(RELOAD_PERMISSION)) {
-            MessageUtil.send(sender, "admin-no-permission");
+        if (!mayReload(sender)) {
+            MessageUtil.send(sender, "admin-no-permission",
+                    Placeholder.unparsed("permission", RELOAD_PERMISSION));
             return;
         }
 
@@ -85,8 +108,9 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
      * {@code /easytp migrate-essentials [dry-run]}
      */
     private void handleMigration(@NotNull CommandSender sender, @NotNull String[] args) {
-        if (!sender.hasPermission(MIGRATE_PERMISSION)) {
-            MessageUtil.send(sender, "admin-no-permission");
+        if (!mayMigrate(sender)) {
+            MessageUtil.send(sender, "admin-no-permission",
+                    Placeholder.unparsed("permission", MIGRATE_PERMISSION));
             return;
         }
 
@@ -116,16 +140,51 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
                     .collect(Collectors.toList());
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("migrate-essentials")
-                && sender.hasPermission(MIGRATE_PERMISSION)) {
+                && mayMigrate(sender)) {
             return List.of("dry-run");
         }
         return List.of();
     }
 
+    /**
+     * Whether the sender may reload the configuration.
+     *
+     * @param sender the sender
+     * @return true when the sender may run {@code /easytp reload}
+     */
+    private boolean mayReload(@NotNull CommandSender sender) {
+        return has(sender, RELOAD_PERMISSION);
+    }
+
+    /**
+     * Whether the sender may import the homes of another plugin.
+     *
+     * @param sender the sender
+     * @return true when the sender may run {@code /easytp migrate-essentials}
+     */
+    private boolean mayMigrate(@NotNull CommandSender sender) {
+        return has(sender, MIGRATE_PERMISSION);
+    }
+
+    /**
+     * Whether the sender holds a permission, either directly or through the full administrator set.
+     *
+     * <p>The full administrator set is checked as well because a permission plugin is free to
+     * ignore the {@code children} relations of {@code plugin.yml}; the administrator set is the
+     * permission an operator grants on purpose, so it has to work everywhere.</p>
+     *
+     * @param sender     the sender
+     * @param permission the permission to check
+     * @return true when the sender holds the permission
+     */
+    private boolean has(@NotNull CommandSender sender, @NotNull String permission) {
+        return sender.hasPermission(permission) || sender.hasPermission(ADMIN_PERMISSION);
+    }
+
     private boolean mayUse(@NotNull CommandSender sender, @NotNull String subCommand) {
         return switch (subCommand) {
-            case "reload" -> sender.hasPermission(RELOAD_PERMISSION);
-            case "migrate-essentials" -> sender.hasPermission(MIGRATE_PERMISSION);
+            case "reload" -> mayReload(sender);
+            case "migrate-essentials" -> mayMigrate(sender);
             default -> false;
         };
     }
