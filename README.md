@@ -49,6 +49,17 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Multiple Homes**: Configurable maximum number of homes per player.
 - **Persistent Storage**: Homes are stored in a built-in SQLite database (`plugins/EasyTP/data.db`). An existing `homes.yml` is imported on first start and renamed to `homes.yml.migrated`.
 
+### Migrating From EssentialsX
+- **/easytp migrate-essentials [dry-run]**: Import the homes of an EssentialsX installation into EasyTP (permission `easytp.admin.migrate`, default `op`). Works from the console too.
+- **Where the Data Lives**: EssentialsX keeps one YAML file per player in `plugins/Essentials/userdata`. That folder is found automatically; `migration.essentials.folder` overrides it and may point at the `userdata` folder itself or at an absolute path.
+- **Both Layouts**: Files from EssentialsX 2.20 and newer are named after the player's UUID and store the world as its UUID, older files are named after the player and store the world by name. Both are read, and a world that is stored by name but was renamed since is still resolved through the world UUID.
+- **Read-Only**: Nothing is written back to EssentialsX and no file is moved or deleted, so the import can be repeated and the two data sets can be compared.
+- **Conflicts**: A home that already exists in EasyTP is kept, unless `migration.essentials.overwrite` is turned on.
+- **Dry Run**: `dry-run` reports what would happen and writes nothing.
+- **Renamed Homes**: EssentialsX allows names EasyTP does not, such as the folder home `base/room`. Such a home is imported as `base_room` and the rename is reported.
+- **Skipped Homes**: A home in a world that is not loaded cannot be teleported to and is skipped, and so is the home of a player the server does not know.
+- **Over the Limit**: Homes above `home.max-homes` are imported anyway — a home the player already had is not taken away — but the player cannot add another one until they delete one.
+
 ### Main Cities & Spawn
 - **/sethub [name]**: Save the current location as a server-wide main city (permission `easytp.command.sethub`, default `op`).
 - **/hub [name]**: Teleport to a main city. Everybody may travel to one; only operators may create or remove them.
@@ -392,6 +403,8 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `rtp.structure.enabled` | `false` | Deprecated structure RTP. Off by default |
 | `home.max-homes` | `5` | Homes per player. **Global value** — per-permission limits (`easytp.max-homes.<n>`) are not implemented yet |
 | `hub.default-name` | `main` | Main city used by `/hub`, `/sethub` and `/delhub` when no name is given |
+| `migration.essentials.folder` | `""` | EssentialsX data folder to import from. Empty = look in `plugins/Essentials` and `plugins/EssentialsX` |
+| `migration.essentials.overwrite` | `false` | Whether an existing home of the same name is replaced by the imported one |
 | `death.clickable-return.enabled` | `true` | Offer a clickable way back to the death spot after respawning (runs `/back`) |
 | `tpa.enabled` | `true` | Master switch for TPA requests |
 | `tpa.timeout` | `30` | Seconds before a pending request expires |
@@ -441,6 +454,7 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 | `easytp.command.delhub` | `op` | Delete a main city with `/delhub` |
 | `easytp.admin.bypass-cooldown` | `op` | Bypass all teleport cooldowns |
 | `easytp.admin.reload` | `op` | Use `/easytp reload` |
+| `easytp.admin.migrate` | `op` | Use `/easytp migrate-essentials` |
 
 ### Admin Commands
 
@@ -449,6 +463,7 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 | `/sethub [name]` | `easytp.command.sethub` | Save your current position as a main city |
 | `/delhub [name]` | `easytp.command.delhub` | Delete a main city (console allowed) |
 | `/easytp reload` | `easytp.admin.reload` | Re-read `config.yml` and the language files |
+| `/easytp migrate-essentials [dry-run]` | `easytp.admin.migrate` | Import the homes of an EssentialsX installation (console allowed) |
 
 ### Hot Reload
 

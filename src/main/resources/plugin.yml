@@ -75,8 +75,8 @@ commands:
     permission: easytp.command.spawn
   easytp:
     description: EasyTP 管理命令
-    usage: /easytp reload
-    permission: easytp.admin.reload
+    usage: /easytp reload | /easytp migrate-essentials [dry-run]
+    # 不在命令上声明权限：reload 与 migrate-essentials 的权限不同，由各自检查
 
 permissions:
   easytp.command.rtp:
@@ -129,4 +129,7 @@ permissions:
     default: op
   easytp.admin.reload:
     description: 重载 EasyTP 配置
+    default: op
+  easytp.admin.migrate:
+    description: 导入其他插件的家数据（/easytp migrate-essentials）
     default: op

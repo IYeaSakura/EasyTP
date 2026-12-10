@@ -45,6 +45,13 @@ console:
     loaded: "Loaded %d main city/cities."
     set: "Main city '%s' set by %s at %s"
     deleted: "Main city '%s' deleted by %s"
+  migration:
+    folder-found: "Using the EssentialsX data folder: %s"
+    folder-missing: "No EssentialsX data folder found; looked in: %s"
+    completed: "EssentialsX import finished: %s"
+    import-failed: "The EssentialsX import failed: %s"
+    usermap-unreadable: "Could not read the EssentialsX usermap.csv: %s"
+    offline-players-unavailable: "Could not list the offline players: %s"
   config:
     unknown-dimension: "Unknown dimension '%s' in dimensions.%s (accepted: OVERWORLD, NETHER, THE_END)"
     unknown-unsafe-block: "Unknown block in rtp.unsafe-blocks: %s"

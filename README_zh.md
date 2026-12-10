@@ -49,6 +49,17 @@
 - **多个家**：可配置每位玩家最多可设置的家数量。
 - **持久化存储**：家存储在内置 SQLite 数据库（`plugins/EasyTP/data.db`）中。首次启动会导入已有的 `homes.yml` 并重命名为 `homes.yml.migrated`。
 
+### 从 EssentialsX 迁移
+- **/easytp migrate-essentials [dry-run]**：把 EssentialsX 里的家导入 EasyTP（权限 `easytp.admin.migrate`，默认 `op`），控制台同样可用。
+- **数据在哪**：EssentialsX 为每位玩家在 `plugins/Essentials/userdata` 下存一个 YAML 文件。该目录会被自动发现；`migration.essentials.folder` 可以覆盖它，也可以直接指向 `userdata` 目录或填写绝对路径。
+- **两种格式都读**：EssentialsX 2.20 及以后的文件以玩家 UUID 命名、世界以 UUID 记录；更早的文件以玩家名命名、世界以名称记录。两者都能导入；若世界后来改过名，也能通过 UUID 找到。
+- **只读**：不会向 EssentialsX 写回任何东西，也不移动或删除任何文件，因此可以重复导入，也便于两边对照。
+- **同名冲突**：EasyTP 里已有的同名家默认保留；把 `migration.essentials.overwrite` 设为 `true` 才会被覆盖。
+- **试运行**：加 `dry-run` 只会报告结果，不写入任何数据。
+- **改名**：EssentialsX 允许 EasyTP 不接受的名字，比如文件夹家 `base/room`，这类家会导入为 `base_room`，并在结果里报告改名。
+- **跳过的家**：所在世界未加载的家无法传送，会被跳过；服务器不认识的玩家的家同样跳过。
+- **超出上限**：超过 `home.max-homes` 的家照样导入——玩家本来就有的家不会被收走——但在删掉一个之前，该玩家不能再新建家。
+
 ### 主城与出生点
 - **/sethub [name]**：将当前位置保存为全服共享的主城（权限 `easytp.command.sethub`，默认仅 OP）。
 - **/hub [name]**：传送至主城。任何玩家都能使用，只有管理员能创建或删除主城。
@@ -378,6 +389,8 @@ mvn clean package
 | `rtp.structure.enabled` | `false` | 已废弃的结构传送，默认关闭 |
 | `home.max-homes` | `5` | 每位玩家的家数量上限。**全局值**：按权限分级（`easytp.max-homes.<n>`）尚未实现 |
 | `hub.default-name` | `main` | `/hub`、`/sethub`、`/delhub` 不带参数时使用的主城名 |
+| `migration.essentials.folder` | `""` | 导入时读取的 EssentialsX 数据目录。留空 = 依次查找 `plugins/Essentials` 与 `plugins/EssentialsX` |
+| `migration.essentials.overwrite` | `false` | 同名家已存在时，是否用导入的数据覆盖 |
 | `death.clickable-return.enabled` | `true` | 重生后提供一条可点击的返回死亡点提示（底层执行 `/back`） |
 | `tpa.enabled` | `true` | TPA 请求总开关 |
 | `tpa.timeout` | `30` | 待处理请求的过期秒数 |
@@ -425,6 +438,7 @@ mvn clean package
 | `easytp.command.delhub` | `op` | 使用 `/delhub` 删除主城 |
 | `easytp.admin.bypass-cooldown` | `op` | 绕过所有传送冷却 |
 | `easytp.admin.reload` | `op` | 使用 `/easytp reload` |
+| `easytp.admin.migrate` | `op` | 使用 `/easytp migrate-essentials` |
 
 ### 管理员命令
 
@@ -433,6 +447,7 @@ mvn clean package
 | `/sethub [name]` | `easytp.command.sethub` | 将当前位置设为主城 |
 | `/delhub [name]` | `easytp.command.delhub` | 删除主城（控制台可用） |
 | `/easytp reload` | `easytp.admin.reload` | 重新读取 `config.yml` 与语言文件 |
+| `/easytp migrate-essentials [dry-run]` | `easytp.admin.migrate` | 导入 EssentialsX 里的家（控制台可用） |
 
 ### 热重载
 

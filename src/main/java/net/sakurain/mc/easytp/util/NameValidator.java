@@ -34,4 +34,34 @@ public final class NameValidator {
         }
         return name.chars().noneMatch(c -> c == '.' || c == '/' || Character.isWhitespace(c));
     }
+
+    /**
+     * Turn a name that EasyTP does not accept into one it does.
+     *
+     * <p>Used when importing homes from another plugin: those names were written under different
+     * rules, and a folder home such as {@code base/room} would become {@code base_room} rather than
+     * being dropped. The result is never blank and never longer than {@link #MAX_LENGTH}.</p>
+     *
+     * @param name the name to clean up
+     * @return a name that passes {@link #isValidLocationName(String)}
+     */
+    @NotNull
+    public static String sanitizeLocationName(@NotNull String name) {
+        StringBuilder builder = new StringBuilder(name.length());
+        for (char c : name.trim().toCharArray()) {
+            if (c == '.' || c == '/' || Character.isWhitespace(c)) {
+                builder.append('_');
+            } else {
+                builder.append(c);
+            }
+        }
+        String cleaned = builder.toString();
+        if (cleaned.isBlank()) {
+            return "home";
+        }
+        if (cleaned.length() > MAX_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_LENGTH);
+        }
+        return cleaned;
+    }
 }

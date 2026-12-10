@@ -3,6 +3,7 @@ package net.sakurain.mc.easytp;
 import net.sakurain.mc.easytp.command.*;
 import net.sakurain.mc.easytp.gui.GuiListener;
 import net.sakurain.mc.easytp.listener.PlayerListener;
+import net.sakurain.mc.easytp.manager.EssentialsMigrationManager;
 import net.sakurain.mc.easytp.manager.HubManager;
 import net.sakurain.mc.easytp.manager.SpawnManager;
 import net.sakurain.mc.easytp.manager.TeleportManager;
@@ -44,6 +45,7 @@ public class EasyTPPlugin extends JavaPlugin {
     private TeleportManager teleportManager;
     private HubManager hubManager;
     private SpawnManager spawnManager;
+    private EssentialsMigrationManager migrationManager;
     private GuiListener guiListener;
 
     // Snapshot of the settings read only during onEnable, used to report them after a reload.
@@ -77,6 +79,7 @@ public class EasyTPPlugin extends JavaPlugin {
         this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor);
         this.hubManager = new HubManager(this, databaseManager, dbExecutor, teleportManager);
         this.spawnManager = new SpawnManager(this, teleportManager);
+        this.migrationManager = new EssentialsMigrationManager(this, dbExecutor);
         this.guiListener = new GuiListener(this, teleportManager);
 
         // The main cities are read into the cache before any command is registered: a player who
@@ -165,7 +168,7 @@ public class EasyTPPlugin extends JavaPlugin {
         }
 
         // Administrative commands are always registered; access is controlled by permission.
-        EasyTPCommand adminCommand = new EasyTPCommand(this);
+        EasyTPCommand adminCommand = new EasyTPCommand(this, migrationManager);
         setExecutor("easytp", adminCommand);
         setTabCompleter("easytp", adminCommand);
     }

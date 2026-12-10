@@ -198,6 +198,17 @@ hub:
   # /hub、/sethub、/delhub 不带参数时使用的主城名
   default-name: "main"
 
+# 数据迁移
+# 把别的插件里已经建好的家搬进 EasyTP，避免玩家重新设一次。
+# 目前只支持 EssentialsX，用 /easytp migrate-essentials [dry-run] 执行。
+migration:
+  essentials:
+    # EssentialsX 数据目录。留空则自动探测 plugins/Essentials 与 plugins/EssentialsX。
+    # 也可以直接指向 userdata 目录，或填写绝对路径。
+    folder: ""
+    # EasyTP 里已经有同名家时：true = 用 EssentialsX 的坐标覆盖，false = 保留 EasyTP 的不动。
+    overwrite: false
+
 # 死亡返回设置
 death:
   # 玩家死亡后，重生时聊天里会出现一条可点击的消息，点击即执行 /back 回到死亡位置。

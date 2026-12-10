@@ -45,6 +45,13 @@ console:
     loaded: "已加载 %d 个主城。"
     set: "主城 '%s' 由 %s 设置在 %s"
     deleted: "主城 '%s' 已由 %s 删除"
+  migration:
+    folder-found: "使用 EssentialsX 数据目录：%s"
+    folder-missing: "未找到 EssentialsX 数据目录；已查找：%s"
+    completed: "EssentialsX 导入结束：%s"
+    import-failed: "EssentialsX 导入失败：%s"
+    usermap-unreadable: "无法读取 EssentialsX 的 usermap.csv：%s"
+    offline-players-unavailable: "无法列出离线玩家：%s"
   config:
     unknown-dimension: "'%s' 在 dimensions.%s 中无法识别（可用：OVERWORLD、NETHER、THE_END）"
     unknown-unsafe-block: "rtp.unsafe-blocks 中存在无法识别的方块：%s"
