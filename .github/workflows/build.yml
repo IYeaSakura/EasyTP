@@ -1,0 +1,52 @@
+name: build
+
+# The plugin claims one JAR across 1.20.1 - 1.21.11 and 26.1.2 - 26.3. Two jobs keep that honest:
+# the tests job builds against the oldest API (the real target), and the matrix job proves the same
+# source still compiles against the newest ones, so a newer-only API creeping into the code fails
+# here instead of failing on a player's server.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: test + package (1.20.1 API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Build and test
+        run: mvn -B -ntp verify
+      - name: Upload plugin jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: easytp-jar
+          path: target/easytp-*.jar
+          if-no-files-found: error
+
+  cross-compile:
+    name: compile against ${{ matrix.paper }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        paper:
+          - 1.20.1-R0.1-SNAPSHOT
+          - 1.21.11-R0.1-SNAPSHOT
+          - 26.3.build.273-stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Tests are API-version independent, so they only run in the job above.
+      - name: Compile
+        run: mvn -B -ntp -Dpaper.api.version=${{ matrix.paper }} -DskipTests package

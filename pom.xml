@@ -30,6 +30,12 @@
             support. The 1.20.1 snapshot is the final build of that release and no longer moves.
         -->
         <paper.api.version>1.20.1-R0.1-SNAPSHOT</paper.api.version>
+        <junit.version>5.11.2</junit.version>
+        <!--
+            Test scope only. At runtime the server provides org.sqlite.JDBC through its own library
+            loader; the plugin JAR must stay dependency-free.
+        -->
+        <sqlite.version>3.46.1.0</sqlite.version>
     </properties>
 
     <repositories>
@@ -46,6 +52,18 @@
             <version>${paper.api.version}</version>
             <scope>provided</scope>
         </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>${sqlite.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -60,6 +78,16 @@
                         <arg>-parameters</arg>
                     </compilerArgs>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!--
+                    Tests are plain JUnit 5 and only cover code that has no Bukkit dependency
+                    (storage layer, RTP geometry). Anything that needs a live server belongs in the
+                    smoke probe described in docs/handover.md, not here.
+                -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.4</version>
             </plugin>
         </plugins>
 

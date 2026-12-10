@@ -197,7 +197,7 @@ EasyTP/
     │       ├── plugin.yml                 # Plugin metadata and permissions
     │       ├── config.yml                 # Default configuration
     │       └── lang/                      # messages_en.yml, messages_zh.yml
-    └── test/                              # No tests currently (reserved)
+    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5: DatabaseManager, HomeRepository
 ```
 
 ---
@@ -241,20 +241,26 @@ On first startup, the plugin generates:
 | Command | Description |
 |---------|-------------|
 | `mvn clean package` | Build the plugin JAR (Java 17 bytecode, 1.20.1 API) |
+| `mvn test` | Run the unit tests (JUnit 5; storage layer) |
+| `mvn verify` | Build plus tests; the same command CI runs |
 | `mvn -o clean package` | Build offline (skips remote metadata checks) |
-| `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | Cross-check the sources against the 1.21.11 API |
-| `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | Cross-check the sources against the 26.1.2 API |
-| `mvn clean compile -Dpaper.api.version=26.3.build.273-stable -Dmaven.compiler.release=25` | Cross-check the sources against the 26.3 API |
+| `mvn -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -DskipTests package` | Cross-check the sources against the 1.21.11 API |
+| `mvn -Dpaper.api.version=26.3.build.273-stable -DskipTests package` | Cross-check the sources against the 26.3 API |
 
-> **Cross-version check.** The extra commands do not produce the shipped JAR; they prove that
+> **Cross-version check.** The last two commands do not produce the shipped JAR; they prove that
 > every symbol the sources reference still exists on the newer API lines. If a future release
 > removes something the plugin uses, the matching command fails at compile time instead of the JAR
-> throwing `NoSuchMethodError` on a player's server. Remember to run `mvn clean package` afterwards,
-> because the last `compile` leaves `target/classes` compiled against the newer API.
+> throwing `NoSuchMethodError` on a player's server. They keep `-Dmaven.compiler.release=17`: only
+> the API version changes, so the check still catches Java-language features the floor cannot use.
+> Remember to run `mvn clean package` afterwards, because the last run leaves `target/classes`
+> compiled against the newer API.
 
-> **There is no test phase.** The project has no automated tests yet — `src/test` does not exist and
-> the POM declares no test dependencies. `mvn clean package` compiles and packages only, so
-> `-DskipTests` has no effect. All verification is manual on a Paper server.
+> **What the tests cover.** `mvn test` runs JUnit 5 against a real SQLite file in a temporary
+> directory: schema creation, WAL, transaction commit and rollback, the home CRUD contract and the
+> per-player home limit. `sqlite-jdbc` and JUnit are `test`-scoped and never enter the JAR. The RTP
+> engine, the GUI and the thread-handoff paths still have no automated coverage — the plugin can only
+> be verified end to end on a live server, so a green build is not a substitute for the smoke run
+> described in [docs/handover.md](docs/handover.md).
 
 ### Code Style
 
@@ -293,9 +299,10 @@ The build produces `target/easytp-1.2.0.jar`.
 | Stage | Description |
 |-------|-------------|
 | 1. Compile | Compile Java sources to Java 17 bytecode against the 1.20.1 API |
-| 2. Package | Produce the plugin JAR |
+| 2. Test | JUnit 5 against a real SQLite file (storage layer); skipped by `-DskipTests` |
+| 3. Package | Produce the plugin JAR |
 
-There is no test stage: the project currently ships no automated tests.
+Test dependencies (`junit-jupiter`, `sqlite-jdbc`) are `test`-scoped, so the JAR stays dependency-free.
 
 ### Deployment
 
@@ -636,7 +643,7 @@ Contributions are welcome. Please follow this workflow:
 1. Fork the repository.
 2. Create a feature branch: `git checkout -b feature/your-feature`.
 3. Make changes following the code style guidelines.
-4. Build and test locally: `mvn clean package`.
+4. Build and test locally: `mvn verify`.
 5. Commit: `git commit -m 'feat: add new feature'`.
 6. Push: `git push origin feature/your-feature`.
 7. Open a Pull Request.
@@ -645,7 +652,7 @@ Contributions are welcome. Please follow this workflow:
 
 Before submitting a PR:
 
-- [ ] Build succeeds (`mvn clean package`)
+- [ ] Build succeeds and tests pass (`mvn verify`)
 - [ ] Code follows project naming conventions
 - [ ] No compiler warnings introduced
 - [ ] Player teleport operations remain on the main thread

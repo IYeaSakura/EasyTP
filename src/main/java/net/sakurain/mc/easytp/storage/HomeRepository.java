@@ -39,6 +39,46 @@ public class HomeRepository {
     }
 
     /**
+     * What {@link #saveWithinLimit} did.
+     */
+    public enum SaveOutcome {
+        /** The home did not exist and was inserted. */
+        CREATED,
+        /** The home already existed and its coordinates were replaced. */
+        UPDATED,
+        /** The player is at the limit and this would have been a new home. */
+        LIMIT_REACHED
+    }
+
+    /**
+     * Save a home while enforcing a per-player limit, as a single transaction.
+     *
+     * <p>The limit constrains <em>creation</em> only: re-setting a home that already exists must
+     * always work, even when the player is at the cap. Existence check, count and insert share one
+     * transaction, so two {@code /sethome} calls arriving at the boundary cannot both pass the
+     * check and leave the player one home over the limit.</p>
+     *
+     * @param playerUuid the owning player
+     * @param name       the home name
+     * @param home       the home to persist
+     * @param maxHomes   the per-player cap, or a negative value for no cap
+     * @return what happened
+     * @throws SQLException if a database error occurs
+     */
+    @NotNull
+    public SaveOutcome saveWithinLimit(@NotNull UUID playerUuid, @NotNull String name,
+                                       @NotNull HomeData home, int maxHomes) throws SQLException {
+        return databaseManager.inTransaction(connection -> {
+            boolean existed = find(connection, playerUuid, name) != null;
+            if (!existed && maxHomes >= 0 && countByPlayer(connection, playerUuid) >= maxHomes) {
+                return SaveOutcome.LIMIT_REACHED;
+            }
+            save(connection, home);
+            return existed ? SaveOutcome.UPDATED : SaveOutcome.CREATED;
+        });
+    }
+
+    /**
      * Save or replace a home on the shared connection.
      *
      * @param home the home data to persist
@@ -232,10 +272,11 @@ public class HomeRepository {
      * @param playerUuid the owning player
      * @param oldName    the current name
      * @param newName    the desired name
+     * @return the number of updated rows
      * @throws SQLException if a database error occurs
      */
-    public void rename(@NotNull UUID playerUuid, @NotNull String oldName, @NotNull String newName) throws SQLException {
-        databaseManager.runWithConnection(connection -> rename(connection, playerUuid, oldName, newName));
+    public int rename(@NotNull UUID playerUuid, @NotNull String oldName, @NotNull String newName) throws SQLException {
+        return databaseManager.withConnection(connection -> rename(connection, playerUuid, oldName, newName));
     }
 
     /**

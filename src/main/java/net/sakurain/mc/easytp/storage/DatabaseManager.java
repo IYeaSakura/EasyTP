@@ -47,15 +47,33 @@ public class DatabaseManager {
         void run(@NotNull Connection connection) throws SQLException;
     }
 
-    private final EasyTPPlugin plugin;
     private final File databaseFile;
+    private final File dataFolder;
+    private final Logger logger;
     private final ReentrantLock lock = new ReentrantLock();
     private Connection connection;
 
+    /**
+     * Production constructor: resolves {@code database.file} against the plugin data folder.
+     *
+     * @param plugin the plugin instance
+     */
     public DatabaseManager(@NotNull EasyTPPlugin plugin) {
-        this.plugin = plugin;
-        String fileName = plugin.getConfig().getString("database.file", "data.db");
-        this.databaseFile = new File(plugin.getDataFolder(), fileName);
+        this(new File(plugin.getDataFolder(), plugin.getConfig().getString("database.file", "data.db")),
+                plugin.getLogger());
+    }
+
+    /**
+     * Constructor without any Bukkit dependency, so the storage layer can be exercised by plain unit
+     * tests. The legacy {@code homes.yml} is looked for next to the database file.
+     *
+     * @param databaseFile the SQLite file
+     * @param logger       where to report problems
+     */
+    public DatabaseManager(@NotNull File databaseFile, @NotNull Logger logger) {
+        this.databaseFile = databaseFile.getAbsoluteFile();
+        this.dataFolder = this.databaseFile.getParentFile();
+        this.logger = logger;
     }
 
     /**
@@ -75,9 +93,9 @@ public class DatabaseManager {
             createTables();
             migrateLegacyHomes();
         } catch (ClassNotFoundException e) {
-            plugin.getLogger().severe("SQLite JDBC driver not found: " + e.getMessage());
+            logger.severe("SQLite JDBC driver not found: " + e.getMessage());
         } catch (SQLException e) {
-            plugin.getLogger().severe("Could not connect to SQLite database: " + e.getMessage());
+            logger.severe("Could not connect to SQLite database: " + e.getMessage());
         } finally {
             lock.unlock();
         }
@@ -158,7 +176,7 @@ public class DatabaseManager {
      */
     @NotNull
     public Logger getLogger() {
-        return plugin.getLogger();
+        return logger;
     }
 
     /**
@@ -171,7 +189,7 @@ public class DatabaseManager {
                 try {
                     connection.close();
                 } catch (SQLException e) {
-                    plugin.getLogger().warning("Error closing database: " + e.getMessage());
+                    logger.warning("Error closing database: " + e.getMessage());
                 } finally {
                     connection = null;
                 }
@@ -203,7 +221,7 @@ public class DatabaseManager {
             if (!"wal".equalsIgnoreCase(journalMode)) {
                 // WAL needs a local filesystem; a network share can refuse it. Say so instead of
                 // silently keeping the behaviour this change was meant to remove.
-                plugin.getLogger().warning("SQLite kept journal_mode=" + journalMode
+                logger.warning("SQLite kept journal_mode=" + journalMode
                         + " instead of WAL; home reads will queue behind writes.");
             }
             // NORMAL is the documented pairing for WAL: no fsync per commit, but the database file
@@ -244,13 +262,13 @@ public class DatabaseManager {
                 }
             });
             if ("ok".equalsIgnoreCase(result)) {
-                plugin.getLogger().info("SQLite integrity check passed (" + databaseFile.getName() + ").");
+                logger.info("SQLite integrity check passed (" + databaseFile.getName() + ").");
             } else {
-                plugin.getLogger().severe("SQLite integrity check FAILED for " + databaseFile.getName()
+                logger.severe("SQLite integrity check FAILED for " + databaseFile.getName()
                         + ": " + result + " -- back up the file and consider VACUUM INTO a fresh copy.");
             }
         } catch (SQLException e) {
-            plugin.getLogger().warning("Could not run SQLite integrity check: " + e.getMessage());
+            logger.warning("Could not run SQLite integrity check: " + e.getMessage());
         }
     }
 
@@ -279,7 +297,7 @@ public class DatabaseManager {
     }
 
     private void migrateLegacyHomes() {
-        File legacyFile = new File(plugin.getDataFolder(), "homes.yml");
+        File legacyFile = new File(dataFolder, "homes.yml");
         if (!legacyFile.exists()) {
             return;
         }
@@ -298,7 +316,7 @@ public class DatabaseManager {
             try {
                 uuid = UUID.fromString(uuidString);
             } catch (IllegalArgumentException e) {
-                plugin.getLogger().warning("Skipping invalid UUID in homes.yml: " + uuidString);
+                logger.warning("Skipping invalid UUID in homes.yml: " + uuidString);
                 continue;
             }
 
@@ -329,19 +347,19 @@ public class DatabaseManager {
                     repository.save(data);
                     count++;
                 } catch (SQLException e) {
-                    plugin.getLogger().warning("Failed to migrate home " + homeName + " for " + uuid + ": " + e.getMessage());
+                    logger.warning("Failed to migrate home " + homeName + " for " + uuid + ": " + e.getMessage());
                 }
             }
         }
 
-        plugin.getLogger().info("Migrated " + count + " homes from homes.yml to SQLite.");
+        logger.info("Migrated " + count + " homes from homes.yml to SQLite.");
 
-        File migratedFile = new File(plugin.getDataFolder(), "homes.yml.migrated");
+        File migratedFile = new File(dataFolder, "homes.yml.migrated");
         if (migratedFile.exists()) {
             migratedFile.delete();
         }
         if (!legacyFile.renameTo(migratedFile)) {
-            plugin.getLogger().warning("Could not rename homes.yml to homes.yml.migrated; deleting instead.");
+            logger.warning("Could not rename homes.yml to homes.yml.migrated; deleting instead.");
             legacyFile.delete();
         }
     }

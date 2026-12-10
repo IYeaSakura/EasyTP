@@ -189,7 +189,7 @@ EasyTP/
     │       ├── plugin.yml                 # 插件元数据与权限
     │       ├── config.yml                 # 默认配置
     │       └── lang/                      # messages_en.yml、messages_zh.yml
-    └── test/                              # 当前无测试（预留）
+    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5：DatabaseManager、HomeRepository
 ```
 
 ---
@@ -232,18 +232,22 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 | 命令 | 说明 |
 |------|------|
 | `mvn clean package` | 构建插件 JAR（Java 17 字节码，1.20.1 API） |
+| `mvn test` | 运行单元测试（JUnit 5，覆盖存储层） |
+| `mvn verify` | 构建 + 测试，与 CI 一致 |
 | `mvn -o clean package` | 离线构建（跳过远程元数据检查） |
-| `mvn clean compile -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -Dmaven.compiler.release=21` | 用 1.21.11 API 交叉验证源码 |
-| `mvn clean compile -Dpaper.api.version=26.1.2.build.72-stable -Dmaven.compiler.release=25` | 用 26.1.2 API 交叉验证源码 |
-| `mvn clean compile -Dpaper.api.version=26.3.build.273-stable -Dmaven.compiler.release=25` | 用 26.3 API 交叉验证源码 |
+| `mvn -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -DskipTests package` | 用 1.21.11 API 交叉验证源码 |
+| `mvn -Dpaper.api.version=26.3.build.273-stable -DskipTests package` | 用 26.3 API 交叉验证源码 |
 
-> **跨版本校验。** 后几条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
+> **跨版本校验。** 最后两条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
 > API 系列上仍然存在。如果将来的版本移除了插件用到的 API，对应命令会在编译期失败，而不是让
-> JAR 在玩家的服务端上抛 `NoSuchMethodError`。跑完这两条后记得重新执行 `mvn clean package`，
-> 否则 `target/classes` 里留下的是针对新 API 编译的产物。
+> JAR 在玩家的服务端上抛 `NoSuchMethodError`。它们保留 `-Dmaven.compiler.release=17`，只换 API
+> 版本，这样连「用了 Java 17 不支持的语言特性」也一并被抓住。跑完后记得重新执行
+> `mvn clean package`，否则 `target/classes` 里留下的是针对新 API 编译的产物。
 
-> **没有测试阶段。** 项目目前没有任何自动化测试——`src/test` 不存在，POM 也未声明测试依赖。
-> `mvn clean package` 只执行编译与打包，因此 `-DskipTests` 没有实际作用。所有验证都需要在 Paper 服务器上手动进行。
+> **测试覆盖到哪。** `mvn test` 用 JUnit 5 对临时目录里的**真实 SQLite 文件**跑：建表、WAL、
+> 事务提交与回滚、家数据 CRUD 契约、每玩家家数量限额。`sqlite-jdbc` 与 JUnit 都是 `test` scope，
+> 不进 JAR。RTP 引擎、GUI 与线程跳转仍无自动化覆盖——插件只能在真实服务端上做端到端验证，
+> 构建通过≠可以上线，起服 smoke 见 [docs/handover.md](docs/handover.md)。
 
 ### 代码风格
 
@@ -282,9 +286,10 @@ mvn clean package
 | 阶段 | 说明 |
 |------|------|
 | 1. 编译 | 以 1.20.1 API 将源码编译为 Java 17 字节码 |
-| 2. 打包 | 生成插件 JAR |
+| 2. 测试 | JUnit 5 对真实 SQLite 文件跑存储层测试；`-DskipTests` 可跳过 |
+| 3. 打包 | 生成插件 JAR |
 
-没有测试阶段：项目目前不包含自动化测试。
+测试依赖（`junit-jupiter`、`sqlite-jdbc`）都是 `test` scope，不进 JAR，产物仍然无第三方依赖。
 
 ### 部署
 
@@ -610,7 +615,7 @@ CPU 与堆内存是**进程级**数据而非单次请求独占：区块加载与
 1. Fork 仓库。
 2. 创建功能分支：`git checkout -b feature/your-feature`。
 3. 按代码风格指南进行修改。
-4. 本地构建并测试：`mvn clean package`。
+4. 本地构建并测试：`mvn verify`。
 5. 提交：`git commit -m 'feat: add new feature'`。
 6. 推送：`git push origin feature/your-feature`。
 7. 创建 Pull Request。
@@ -619,7 +624,7 @@ CPU 与堆内存是**进程级**数据而非单次请求独占：区块加载与
 
 提交 PR 前请确认：
 
-- [ ] 构建成功（`mvn clean package`）
+- [ ] 构建成功且测试通过（`mvn verify`）
 - [ ] 代码符合项目命名规范
 - [ ] 无新增编译警告
 - [ ] 玩家传送操作保留在主线程

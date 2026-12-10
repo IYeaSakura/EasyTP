@@ -6,8 +6,10 @@ target/
 benchmarks/build/
 benchmarks/EasyTPBench.jar
 
-# local Paper test server: server jar, worlds, logs
-test/
+# local Paper test server: server jar, worlds, logs.
+# Anchored on purpose: an unanchored "test/" also matches src/test, which silently
+# kept the unit tests out of version control.
+/test/
 
 # regenerable coordinate dumps from the benchmark (~2.3 MB each)
 docs/bench/*/spiral_*.csv

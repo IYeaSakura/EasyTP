@@ -155,20 +155,20 @@ public class TeleportManager {
         int maxHomes = getMaxHomes(player);
 
         dbExecutor.execute(() -> {
-            Boolean created;
+            HomeRepository.SaveOutcome outcome;
             try {
-                created = createOrUpdateHome(uuid, name, data, maxHomes);
+                outcome = homeRepository.saveWithinLimit(uuid, name, data, maxHomes);
             } catch (Exception e) {
                 plugin.getLogger().severe("Could not save home: " + e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
-            if (created == null) {
+            if (outcome == HomeRepository.SaveOutcome.LIMIT_REACHED) {
                 runOnPlayer(player, () -> MessageUtil.send(player, "home-max-reached",
                         Placeholder.unparsed("max", String.valueOf(maxHomes))));
                 return;
             }
-            boolean isNew = created;
+            boolean isNew = outcome == HomeRepository.SaveOutcome.CREATED;
             invalidateHomeNames(uuid);
             runOnPlayer(player, () -> {
                 MessageUtil.send(player, isNew ? "home-set" : "home-updated",
@@ -178,25 +178,6 @@ public class TeleportManager {
                         MessageUtil.coord("z", location.getZ()));
                 setCooldown(player, "sethome");
             });
-        });
-    }
-
-    /**
-     * Insert or update one home and re-check the limit in the same transaction.
-     *
-     * @return {@code true} when the home is new, {@code false} when it replaced an existing one, and
-     * {@code null} when the limit forbids creating it
-     */
-    @Nullable
-    private Boolean createOrUpdateHome(@NotNull UUID uuid, @NotNull String name,
-                                       @NotNull HomeData data, int maxHomes) throws Exception {
-        return databaseManager.inTransaction(connection -> {
-            boolean existed = homeRepository.find(connection, uuid, name) != null;
-            if (!existed && homeRepository.countByPlayer(connection, uuid) >= maxHomes) {
-                return null;
-            }
-            homeRepository.save(connection, data);
-            return existed;
         });
     }
 
