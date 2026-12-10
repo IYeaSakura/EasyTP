@@ -33,6 +33,7 @@ messages:
   teleport-title: "<green>正在传送..."
   teleport-subtitle: "<yellow><seconds></yellow> <gray>秒"
   teleport-success: "<green>传送完成。"
+  teleport-failed: "<red>传送失败，请再试一次。"
   rtp-searching: "<yellow>正在寻找安全位置..."
   rtp-failed: "<red>无法找到安全位置，请重试。"
   rtp-success: "<green>已随机传送至 <yellow><x> <y> <z></yellow>。"

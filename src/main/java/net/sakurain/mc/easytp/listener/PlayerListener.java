@@ -5,6 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.jetbrains.annotations.NotNull;
@@ -18,6 +19,17 @@ public class PlayerListener implements Listener {
 
     public PlayerListener(@NotNull TeleportManager teleportManager) {
         this.teleportManager = teleportManager;
+    }
+
+    /**
+     * Warm the home-name cache so tab completion has something to offer on the first /home.
+     *
+     * <p>Runs off the join thread: the query goes to the database worker, and the join itself is never
+     * delayed by it.</p>
+     */
+    @EventHandler
+    public void onPlayerJoin(@NotNull PlayerJoinEvent event) {
+        teleportManager.refreshHomeNames(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -48,5 +60,6 @@ public class PlayerListener implements Listener {
     @EventHandler
     public void onPlayerQuit(@NotNull PlayerQuitEvent event) {
         teleportManager.cancelPendingTeleport(event.getPlayer(), false);
+        teleportManager.forgetHomeNames(event.getPlayer().getUniqueId());
     }
 }

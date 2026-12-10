@@ -19,10 +19,15 @@ import java.util.logging.Logger;
  * Manages the SQLite database connection, schema, and migration from legacy homes.yml.
  *
  * <p>The plugin keeps a single long-lived JDBC connection. Callers must never close it;
- * every statement goes through {@link #withConnection(SqlAction)} or
- * {@link #runWithConnection(SqlCommand)}, which serialise access with a reentrant lock.
- * This keeps the main thread, the Bukkit async pool, and the RTP storage writer thread
- * from interleaving statements on the same connection.</p>
+ * every statement goes through {@link #withConnection(SqlAction)},
+ * {@link #runWithConnection(SqlCommand)} or {@link #inTransaction(SqlAction)}, which serialise
+ * access with a reentrant lock. This keeps the database worker, the RTP storage writer thread and
+ * the few remaining direct callers from interleaving statements on the same connection.</p>
+ *
+ * <p>The connection is opened in WAL mode with {@code synchronous=NORMAL} and a 5 second
+ * {@code busy_timeout}. WAL is what lets a read finish while a write is in progress, so a
+ * {@code /home} does not have to wait for the RTP writer to commit. {@code integrity_check} runs
+ * once at boot when the file already exists; a failure is logged loudly but is not fatal.</p>
  */
 public class DatabaseManager {
 
@@ -60,7 +65,13 @@ public class DatabaseManager {
         lock.lock();
         try {
             Class.forName("org.sqlite.JDBC");
+            // Check the file before the first write: a corrupt database is worth one loud log line
+            // at boot rather than a mystery SQLException on a player's /home an hour later.
+            boolean existing = databaseFile.isFile() && databaseFile.length() > 0;
             this.connection = openConnection();
+            if (existing) {
+                verifyIntegrity();
+            }
             createTables();
             migrateLegacyHomes();
         } catch (ClassNotFoundException e) {
@@ -101,6 +112,40 @@ public class DatabaseManager {
         lock.lock();
         try {
             command.run(ensureConnection());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Run several statements as one transaction on the shared connection.
+     *
+     * <p>Home writes are compound by nature — deciding whether a home may be created needs a count
+     * and an existence check before the insert. Splitting those into separate autocommits let a
+     * second request slip between them, so the whole read-decide-write sequence runs inside one
+     * transaction instead.</p>
+     *
+     * @param action the statement body
+     * @param <T>    the produced value type
+     * @return the value produced by the action
+     * @throws SQLException if a database error occurs; the transaction is rolled back
+     */
+    public <T> T inTransaction(@NotNull SqlAction<T> action) throws SQLException {
+        lock.lock();
+        try {
+            Connection connection = ensureConnection();
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                T result = action.run(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
         } finally {
             lock.unlock();
         }
@@ -149,7 +194,64 @@ public class DatabaseManager {
 
     @NotNull
     private Connection openConnection() throws SQLException {
-        return DriverManager.getConnection("jdbc:sqlite:" + databaseFile.getAbsolutePath());
+        Connection opened = DriverManager.getConnection("jdbc:sqlite:" + databaseFile.getAbsolutePath());
+        try (Statement statement = opened.createStatement()) {
+            // WAL is the whole point of this method. In the default rollback journal a writer takes
+            // an exclusive lock for the duration of its commit, so every home read queues behind the
+            // RTP writer's flush. With WAL a read sees a consistent snapshot and never waits.
+            String journalMode = readPragma(statement, "PRAGMA journal_mode=WAL");
+            if (!"wal".equalsIgnoreCase(journalMode)) {
+                // WAL needs a local filesystem; a network share can refuse it. Say so instead of
+                // silently keeping the behaviour this change was meant to remove.
+                plugin.getLogger().warning("SQLite kept journal_mode=" + journalMode
+                        + " instead of WAL; home reads will queue behind writes.");
+            }
+            // NORMAL is the documented pairing for WAL: no fsync per commit, but the database file
+            // cannot be corrupted by a crash — at worst the last few transactions are lost, which for
+            // home coordinates means at worst one /sethome has to be repeated.
+            statement.execute("PRAGMA synchronous=NORMAL");
+            // Fail with a bounded wait instead of an immediate SQLITE_BUSY when something outside
+            // this JVM (a backup script, a read-only shell) is holding the write lock.
+            statement.execute("PRAGMA busy_timeout=5000");
+            statement.execute("PRAGMA foreign_keys=ON");
+        }
+        return opened;
+    }
+
+    /**
+     * Run a PRAGMA and return its first column, or an empty string when it returns no rows.
+     */
+    @NotNull
+    private static String readPragma(@NotNull Statement statement, @NotNull String sql) throws SQLException {
+        try (java.sql.ResultSet rows = statement.executeQuery(sql)) {
+            return rows.next() ? String.valueOf(rows.getString(1)) : "";
+        }
+    }
+
+    /**
+     * Run {@code PRAGMA integrity_check} once at boot and log the verdict.
+     *
+     * <p>It is deliberately not fatal: refusing to start would replace a partial outage with a total
+     * one, and SQLite is usually still readable. The operator gets a severe line naming the file and
+     * the damage report instead.</p>
+     */
+    private void verifyIntegrity() {
+        try {
+            String result = withConnection(connection -> {
+                try (Statement statement = connection.createStatement();
+                     java.sql.ResultSet rows = statement.executeQuery("PRAGMA integrity_check")) {
+                    return rows.next() ? rows.getString(1) : "";
+                }
+            });
+            if ("ok".equalsIgnoreCase(result)) {
+                plugin.getLogger().info("SQLite integrity check passed (" + databaseFile.getName() + ").");
+            } else {
+                plugin.getLogger().severe("SQLite integrity check FAILED for " + databaseFile.getName()
+                        + ": " + result + " -- back up the file and consider VACUUM INTO a fresh copy.");
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Could not run SQLite integrity check: " + e.getMessage());
+        }
     }
 
     private void createTables() throws SQLException {

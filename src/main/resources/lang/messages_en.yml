@@ -34,6 +34,7 @@ messages:
   teleport-title: "<green>Teleporting..."
   teleport-subtitle: "<yellow><seconds></yellow> <gray>seconds"
   teleport-success: "<green>Teleport successful."
+  teleport-failed: "<red>Teleport failed. Please try again."
   rtp-searching: "<yellow>Searching for a safe location..."
   rtp-failed: "<red>Could not find a safe location. Please try again."
   rtp-success: "<green>Teleported randomly to <yellow><x> <y> <z></yellow>."

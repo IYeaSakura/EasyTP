@@ -12,6 +12,7 @@ import net.sakurain.mc.easytp.rtp.RtpPerformanceReport;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
 import net.sakurain.mc.easytp.storage.HomeData;
 import net.sakurain.mc.easytp.storage.HomeRepository;
+import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
 import net.sakurain.mc.easytp.util.ServerCompat;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Manages random teleport, TPA requests, delayed teleports, and home persistence.
@@ -52,8 +54,18 @@ public class TeleportManager {
             ServerCompat.particle("HAPPY_VILLAGER", "VILLAGER_HAPPY");
 
     private final EasyTPPlugin plugin;
+    private final DatabaseManager databaseManager;
     private final HomeRepository homeRepository;
     private final RtpEngine rtpEngine;
+    private final DbExecutor dbExecutor;
+    /**
+     * Last known home names per player, serving tab completion without a query.
+     *
+     * <p>Tab completion runs on the region thread and must answer immediately, so it cannot wait for
+     * SQLite. The cache is filled on join, refreshed after every write and rebuilt whenever the home
+     * list GUI loads. A miss returns an empty list rather than blocking; the next request has it.</p>
+     */
+    private final Map<UUID, List<String>> homeNameCache = new ConcurrentHashMap<>();
     /**
      * All three are read and written from more than one thread, so they must not be {@link HashMap}.
      *
@@ -79,10 +91,13 @@ public class TeleportManager {
      */
     private final Set<String> warnedDimensions = ConcurrentHashMap.newKeySet();
 
-    public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager, @NotNull RtpEngine rtpEngine) {
+    public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
+                           @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor) {
         this.plugin = plugin;
+        this.databaseManager = databaseManager;
         this.homeRepository = new HomeRepository(databaseManager);
         this.rtpEngine = rtpEngine;
+        this.dbExecutor = dbExecutor;
     }
 
     public void shutdown() {
@@ -93,11 +108,34 @@ public class TeleportManager {
         pendingTeleports.clear();
         pendingRequests.clear();
         cooldowns.clear();
+        homeNameCache.clear();
         rtpEngine.shutdown();
+    }
+
+    /**
+     * Run something on the thread that owns the player's region.
+     *
+     * <p>Database results come back on the database thread, where touching a player is illegal on
+     * Folia. Everything a player can see — a chat line, a title, an inventory — goes through here.
+     * A player who logged out in the meantime is simply skipped; the scheduler returns null for a
+     * retired entity.</p>
+     */
+    private void runOnPlayer(@NotNull Player player, @NotNull Runnable action) {
+        if (!player.isOnline()) {
+            return;
+        }
+        player.getScheduler().run(plugin, scheduled -> action.run(), null);
     }
 
     // region Homes
 
+    /**
+     * Save the player's current position as a home.
+     *
+     * <p>Only the permission, dimension and cooldown checks run on the region thread; the count, the
+     * existence test and the insert all happen on the database thread inside one transaction, so a
+     * full disk or a slow commit can never stall the tick that ran the command.</p>
+     */
     public void setHome(@NotNull Player player, @NotNull String name) {
         if (!isValidHomeName(name)) {
             MessageUtil.send(player, "home-invalid-name");
@@ -111,48 +149,81 @@ public class TeleportManager {
         }
 
         UUID uuid = player.getUniqueId();
-        try {
-            HomeData existing = homeRepository.find(uuid, name);
-            int currentHomes = homeRepository.countByPlayer(uuid);
-            int maxHomes = getMaxHomes(player);
+        // Read everything player-bound here, while we still own the region.
+        Location location = player.getLocation();
+        HomeData data = HomeData.fromLocation(uuid, name, location);
+        int maxHomes = getMaxHomes(player);
 
-            if (existing == null && currentHomes >= maxHomes) {
-                MessageUtil.send(player, "home-max-reached",
-                        Placeholder.unparsed("max", String.valueOf(maxHomes)));
+        dbExecutor.execute(() -> {
+            Boolean created;
+            try {
+                created = createOrUpdateHome(uuid, name, data, maxHomes);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not save home: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
+            if (created == null) {
+                runOnPlayer(player, () -> MessageUtil.send(player, "home-max-reached",
+                        Placeholder.unparsed("max", String.valueOf(maxHomes))));
+                return;
+            }
+            boolean isNew = created;
+            invalidateHomeNames(uuid);
+            runOnPlayer(player, () -> {
+                MessageUtil.send(player, isNew ? "home-set" : "home-updated",
+                        Placeholder.unparsed("name", name),
+                        MessageUtil.coord("x", location.getX()),
+                        MessageUtil.coord("y", location.getY()),
+                        MessageUtil.coord("z", location.getZ()));
+                setCooldown(player, "sethome");
+            });
+        });
+    }
 
-            HomeData data = HomeData.fromLocation(uuid, name, player.getLocation());
-            homeRepository.save(data);
-            Location loc = player.getLocation();
-            MessageUtil.send(player, existing == null ? "home-set" : "home-updated",
-                    Placeholder.unparsed("name", name),
-                    MessageUtil.coord("x", loc.getX()),
-                    MessageUtil.coord("y", loc.getY()),
-                    MessageUtil.coord("z", loc.getZ()));
-            setCooldown(player, "sethome");
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not save home: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+    /**
+     * Insert or update one home and re-check the limit in the same transaction.
+     *
+     * @return {@code true} when the home is new, {@code false} when it replaced an existing one, and
+     * {@code null} when the limit forbids creating it
+     */
+    @Nullable
+    private Boolean createOrUpdateHome(@NotNull UUID uuid, @NotNull String name,
+                                       @NotNull HomeData data, int maxHomes) throws Exception {
+        return databaseManager.inTransaction(connection -> {
+            boolean existed = homeRepository.find(connection, uuid, name) != null;
+            if (!existed && homeRepository.countByPlayer(connection, uuid) >= maxHomes) {
+                return null;
+            }
+            homeRepository.save(connection, data);
+            return existed;
+        });
     }
 
     public void teleportHome(@NotNull Player player, @NotNull String name) {
-        HomeData home;
-        try {
-            home = homeRepository.find(player.getUniqueId(), name);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not load home: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-            return;
-        }
+        UUID uuid = player.getUniqueId();
+        dbExecutor.execute(() -> {
+            HomeData home;
+            try {
+                home = homeRepository.find(uuid, name);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not load home: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                return;
+            }
 
-        if (home == null) {
-            MessageUtil.send(player, "home-not-set",
-                    Placeholder.unparsed("name", name));
-            return;
-        }
+            if (home == null) {
+                runOnPlayer(player, () -> MessageUtil.send(player, "home-not-set",
+                        Placeholder.unparsed("name", name)));
+                return;
+            }
+            // Everything below needs the player and the world registry, so it goes back to the
+            // region thread that owns them.
+            runOnPlayer(player, () -> startHomeTeleport(player, home));
+        });
+    }
 
+    private void startHomeTeleport(@NotNull Player player, @NotNull HomeData home) {
         Location location = home.toLocation();
         if (location == null) {
             MessageUtil.send(player, "home-world-unloaded");
@@ -181,44 +252,133 @@ public class TeleportManager {
         if (!checkCooldown(player, "delhome")) {
             return;
         }
-        try {
-            HomeData home = homeRepository.find(player.getUniqueId(), name);
-            if (home == null) {
-                MessageUtil.send(player, "home-not-set",
-                        Placeholder.unparsed("name", name));
+        UUID uuid = player.getUniqueId();
+        dbExecutor.execute(() -> {
+            final int removed;
+            try {
+                // The row count replaces the existence lookup: one statement instead of two.
+                removed = homeRepository.delete(uuid, name);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not delete home: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
-            homeRepository.delete(player.getUniqueId(), name);
-            MessageUtil.send(player, "home-deleted",
-                    Placeholder.unparsed("name", name));
-            setCooldown(player, "delhome");
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not delete home: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
+            invalidateHomeNames(uuid);
+            runOnPlayer(player, () -> {
+                if (removed == 0) {
+                    MessageUtil.send(player, "home-not-set", Placeholder.unparsed("name", name));
+                    return;
+                }
+                MessageUtil.send(player, "home-deleted", Placeholder.unparsed("name", name));
+                setCooldown(player, "delhome");
+            });
+        });
+    }
+
+    /**
+     * Home names for tab completion, served from cache.
+     *
+     * <p>A miss schedules a refresh and returns nothing this time. Blocking here would put a SQLite
+     * read back on the region thread, which is exactly what this method exists to avoid.</p>
+     */
+    @NotNull
+    public List<String> getHomeNames(@NotNull Player player) {
+        List<String> cached = homeNameCache.get(player.getUniqueId());
+        if (cached == null) {
+            refreshHomeNames(player.getUniqueId());
+            return Collections.emptyList();
         }
+        return cached;
+    }
+
+    /**
+     * Re-read a player's home names on the database thread and cache them.
+     *
+     * @param uuid the player
+     */
+    public void refreshHomeNames(@NotNull UUID uuid) {
+        dbExecutor.execute(() -> {
+            try {
+                homeNameCache.put(uuid, nameList(homeRepository.findByPlayer(uuid)));
+            } catch (Exception e) {
+                plugin.getLogger().warning("Could not refresh home names: " + e.getMessage());
+            }
+        });
+    }
+
+    private void invalidateHomeNames(@NotNull UUID uuid) {
+        homeNameCache.remove(uuid);
+        refreshHomeNames(uuid);
+    }
+
+    /**
+     * Drop the cached home names of a player who left, so the cache does not grow with the number of
+     * distinct players the session has seen.
+     *
+     * @param uuid the player
+     */
+    public void forgetHomeNames(@NotNull UUID uuid) {
+        homeNameCache.remove(uuid);
     }
 
     @NotNull
-    public List<String> getHomeNames(@NotNull Player player) {
-        try {
-            return homeRepository.findByPlayer(player.getUniqueId()).stream()
-                    .map(HomeData::name)
-                    .sorted()
-                    .toList();
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not retrieve home names: " + e.getMessage());
-            return Collections.emptyList();
-        }
+    private static List<String> nameList(@NotNull List<HomeData> homes) {
+        return homes.stream().map(HomeData::name).sorted().toList();
     }
 
-    @Nullable
-    public HomeData getHome(@NotNull UUID uuid, @NotNull String name) {
-        try {
-            return homeRepository.find(uuid, name);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not load home: " + e.getMessage());
-            return null;
-        }
+    /**
+     * Load one home on the database thread and hand it back on the player's region thread.
+     *
+     * <p>Only one of the two callbacks runs: {@code onFound} with the home, {@code onMissing} when
+     * the row disappeared underneath the player — for example when it was deleted from another
+     * region in between the list being drawn and the icon being clicked.</p>
+     *
+     * @param player    the player
+     * @param name      the home name
+     * @param onFound   what to do with the home, on the player's thread
+     * @param onMissing what to do when the home no longer exists, on the player's thread
+     */
+    public void loadHome(@NotNull Player player, @NotNull String name,
+                         @NotNull Consumer<HomeData> onFound, @NotNull Runnable onMissing) {
+        UUID uuid = player.getUniqueId();
+        dbExecutor.execute(() -> {
+            HomeData home;
+            try {
+                home = homeRepository.find(uuid, name);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not load home: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                return;
+            }
+            if (home == null) {
+                runOnPlayer(player, onMissing);
+                return;
+            }
+            runOnPlayer(player, () -> onFound.accept(home));
+        });
+    }
+
+    /**
+     * Load every home of a player on the database thread and hand the list back on their region
+     * thread. Also refreshes the tab-completion cache from the same read.
+     *
+     * @param player   the player
+     * @param onLoaded what to do with the list, on the player's thread
+     */
+    public void loadHomes(@NotNull Player player, @NotNull Consumer<List<HomeData>> onLoaded) {
+        UUID uuid = player.getUniqueId();
+        dbExecutor.execute(() -> {
+            List<HomeData> homes;
+            try {
+                homes = homeRepository.findByPlayer(uuid);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not load homes: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                return;
+            }
+            homeNameCache.put(uuid, nameList(homes));
+            runOnPlayer(player, () -> onLoaded.accept(homes));
+        });
     }
 
     /**
@@ -231,20 +391,38 @@ public class TeleportManager {
         if (!checkDimension(player, "sethome")) {
             return;
         }
-        try {
-            HomeData home = homeRepository.find(player.getUniqueId(), name);
-            if (home == null) {
-                MessageUtil.send(player, "home-not-set",
-                        Placeholder.unparsed("name", name));
+        UUID uuid = player.getUniqueId();
+        Location location = player.getLocation().clone();
+        String worldName = location.getWorld() == null ? null : location.getWorld().getName();
+        if (worldName == null) {
+            MessageUtil.send(player, "home-world-unloaded");
+            return;
+        }
+        // The coordinates are copied out here; the database thread never touches a Location.
+        final double x = location.getX();
+        final double y = location.getY();
+        final double z = location.getZ();
+        final float yaw = location.getYaw();
+        final float pitch = location.getPitch();
+
+        dbExecutor.execute(() -> {
+            final int updated;
+            try {
+                updated = databaseManager.withConnection(connection ->
+                        homeRepository.updateLocation(connection, uuid, name, worldName, x, y, z, yaw, pitch));
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not update home location: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
-            homeRepository.updateLocation(player.getUniqueId(), name, player.getLocation());
-            MessageUtil.send(player, "home-gui-coords-updated",
-                    Placeholder.unparsed("name", name));
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not update home location: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+            runOnPlayer(player, () -> {
+                if (updated == 0) {
+                    MessageUtil.send(player, "home-not-set", Placeholder.unparsed("name", name));
+                    return;
+                }
+                MessageUtil.send(player, "home-gui-coords-updated", Placeholder.unparsed("name", name));
+            });
+        });
     }
 
     public void renameHome(@NotNull Player player, @NotNull String oldName, @NotNull String newName) {
@@ -253,33 +431,58 @@ public class TeleportManager {
             return;
         }
         if (oldName.equalsIgnoreCase(newName)) {
-            MessageUtil.send(player, "home-gui-renamed",
-                    Placeholder.unparsed("name", newName));
+            MessageUtil.send(player, "home-gui-renamed", Placeholder.unparsed("name", newName));
             return;
         }
 
-        try {
-            HomeData existing = homeRepository.find(player.getUniqueId(), oldName);
-            if (existing == null) {
-                MessageUtil.send(player, "home-not-set",
-                        Placeholder.unparsed("name", oldName));
+        UUID uuid = player.getUniqueId();
+        dbExecutor.execute(() -> {
+            RenameOutcome outcome;
+            try {
+                outcome = performRename(uuid, oldName, newName);
+            } catch (Exception e) {
+                plugin.getLogger().severe("Could not rename home: " + e.getMessage());
+                runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
-            HomeData conflict = homeRepository.find(player.getUniqueId(), newName);
+            if (outcome == RenameOutcome.RENAMED) {
+                invalidateHomeNames(uuid);
+            }
+            runOnPlayer(player, () -> {
+                switch (outcome) {
+                    case RENAMED -> MessageUtil.send(player, "home-gui-renamed",
+                            Placeholder.unparsed("name", newName));
+                    case OLD_MISSING -> MessageUtil.send(player, "home-not-set",
+                            Placeholder.unparsed("name", oldName));
+                    case NAME_TAKEN -> MessageUtil.send(player, "home-name-exists",
+                            Placeholder.unparsed("name", newName));
+                }
+            });
+        });
+    }
 
+    /**
+     * What {@link #performRename} decided.
+     */
+    private enum RenameOutcome {
+        RENAMED,
+        OLD_MISSING,
+        NAME_TAKEN
+    }
+
+    private RenameOutcome performRename(@NotNull UUID uuid, @NotNull String oldName,
+                                        @NotNull String newName) throws Exception {
+        return databaseManager.inTransaction(connection -> {
+            if (homeRepository.find(connection, uuid, oldName) == null) {
+                return RenameOutcome.OLD_MISSING;
+            }
+            HomeData conflict = homeRepository.find(connection, uuid, newName);
             if (conflict != null && !conflict.name().equals(oldName)) {
-                MessageUtil.send(player, "home-name-exists",
-                        Placeholder.unparsed("name", newName));
-                return;
+                return RenameOutcome.NAME_TAKEN;
             }
-
-            homeRepository.rename(player.getUniqueId(), oldName, newName);
-            MessageUtil.send(player, "home-gui-renamed",
-                    Placeholder.unparsed("name", newName));
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not rename home: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+            homeRepository.rename(connection, uuid, oldName, newName);
+            return RenameOutcome.RENAMED;
+        });
     }
 
     private int getMaxHomes(@NotNull Player player) {
@@ -295,6 +498,8 @@ public class TeleportManager {
 
     @NotNull
     public HomeRepository getHomeRepository() {
+        // Kept for the database-backed code paths only. Gameplay code must not call this: on the
+        // region thread every statement here is a stall, which is what loadHome/loadHomes prevent.
         return homeRepository;
     }
 
@@ -796,7 +1001,7 @@ public class TeleportManager {
         if (delaySeconds <= 0) {
             DebugLog.log("teleport", "%s -> %s via '%s' with no delay", player.getName(),
                     describe(destination), commandKey);
-            player.teleportAsync(destination).thenRun(() -> runOnArrival(player, destination, onComplete));
+            beginTeleport(player, destination, onComplete, report);
             return;
         }
 
@@ -808,7 +1013,7 @@ public class TeleportManager {
         // The entity scheduler ticks on the thread that owns the player's region, and its
         // "retired" callback fires when the player is removed — which replaces the old
         // online check and is the correct signal on Folia too.
-        DelayedTeleportTask task = new DelayedTeleportTask(player, destination, new int[]{delaySeconds}, onComplete);
+        DelayedTeleportTask task = new DelayedTeleportTask(player, destination, new int[]{delaySeconds}, onComplete, report);
         ScheduledTask scheduled = player.getScheduler().runAtFixedRate(plugin,
                 task::tick, task::abandon, 20L, 20L);
         if (scheduled == null) {
@@ -820,6 +1025,29 @@ public class TeleportManager {
         }
         pendingTeleports.put(player.getUniqueId(), new PendingTeleport(scheduled, origin, report));
         showTitleCountdown(player, delaySeconds);
+    }
+
+    /**
+     * Perform the actual move and make sure the request is closed out either way.
+     *
+     * <p>The previous version only handled the success path. A rejection from {@code teleportAsync}
+     * — a plugin cancelling the event, a chunk that fails to load — therefore produced silence: the
+     * countdown was already over, the pending entry was already dropped, no arrival message arrived
+     * and, for {@code /rtp}, no performance line was ever written.</p>
+     */
+    private void beginTeleport(@NotNull Player player, @NotNull Location destination,
+                               @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report) {
+        player.teleportAsync(destination)
+                .thenRun(() -> runOnArrival(player, destination, onComplete))
+                .exceptionally(throwable -> {
+                    plugin.getLogger().warning("Teleport of " + player.getName() + " to "
+                            + describe(destination) + " failed: " + throwable.getMessage());
+                    if (report != null) {
+                        report.finish("failed", null);
+                    }
+                    runOnPlayer(player, () -> MessageUtil.send(player, "teleport-failed"));
+                    return null;
+                });
     }
 
     /**
@@ -993,13 +1221,16 @@ public class TeleportManager {
         private final Location destination;
         private final int[] remaining;
         private final Runnable onComplete;
+        private final RtpPerformanceReport report;
         private boolean finished;
 
-        DelayedTeleportTask(Player player, Location destination, int[] remaining, Runnable onComplete) {
+        DelayedTeleportTask(Player player, Location destination, int[] remaining,
+                            Runnable onComplete, @Nullable RtpPerformanceReport report) {
             this.player = player;
             this.destination = destination;
             this.remaining = remaining;
             this.onComplete = onComplete;
+            this.report = report;
         }
 
         void tick(@NotNull ScheduledTask scheduled) {
@@ -1012,7 +1243,7 @@ public class TeleportManager {
                 finished = true;
                 scheduled.cancel();
                 pendingTeleports.remove(player.getUniqueId());
-                player.teleportAsync(destination).thenRun(() -> runOnArrival(player, destination, onComplete));
+                beginTeleport(player, destination, onComplete, report);
             } else {
                 MessageUtil.send(player, "teleport-countdown", remaining[0]);
                 showTitleCountdown(player, remaining[0]);

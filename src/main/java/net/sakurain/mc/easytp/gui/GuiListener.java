@@ -4,7 +4,6 @@ import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.sakurain.mc.easytp.EasyTPPlugin;
 import net.sakurain.mc.easytp.manager.TeleportManager;
-import net.sakurain.mc.easytp.storage.HomeData;
 import net.sakurain.mc.easytp.util.MessageUtil;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -16,7 +15,6 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,21 +45,21 @@ public class GuiListener implements Listener {
     /**
      * Open the home list GUI for a player on their current or first page.
      *
+     * <p>The homes are read on the database thread and the inventory is built in the callback, back
+     * on the player's own thread; {@code openInventory} is region-bound and cannot run on the
+     * database worker.</p>
+     *
      * @param player the player
      */
     public void openHomeList(@NotNull Player player) {
-        try {
-            List<HomeData> homes = teleportManager.getHomeRepository().findByPlayer(player.getUniqueId());
+        teleportManager.loadHomes(player, homes -> {
             if (homes.isEmpty()) {
                 MessageUtil.send(player, "home-gui-empty");
                 return;
             }
             int page = playerPage.getOrDefault(player.getUniqueId(), 0);
             homeListGui.open(player, homes, page);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not open home list GUI: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+        });
     }
 
     /**
@@ -70,18 +68,21 @@ public class GuiListener implements Listener {
      * @param player the player
      */
     public void refreshHomeList(@NotNull Player player) {
-        try {
-            List<HomeData> homes = teleportManager.getHomeRepository().findByPlayer(player.getUniqueId());
+        teleportManager.loadHomes(player, homes -> {
+            if (homes.isEmpty()) {
+                // The last home was just deleted: an empty chest would look like a bug.
+                player.closeInventory();
+                MessageUtil.send(player, "home-gui-empty");
+                playerPage.remove(player.getUniqueId());
+                return;
+            }
             int page = playerPage.getOrDefault(player.getUniqueId(), 0);
             if (page * HomeListGui.HOMES_PER_PAGE >= homes.size() && page > 0) {
                 page--;
             }
             playerPage.put(player.getUniqueId(), page);
             homeListGui.open(player, homes, page);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not refresh home list GUI: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+        });
     }
 
     static void setPage(@NotNull UUID uuid, int page) {
@@ -141,10 +142,12 @@ public class GuiListener implements Listener {
                 teleportManager.deleteHome(player, homeName);
                 refreshHomeList(player);
             } else if (right) {
-                HomeData home = teleportManager.getHome(player.getUniqueId(), homeName);
-                if (home != null) {
-                    homeEditGui.open(player, home);
-                }
+                // Right-click opens the editor. The home is re-read on the database thread because
+                // the icon on screen may be older than the row; a home deleted meanwhile just
+                // refreshes the list instead of opening an editor for something that is gone.
+                teleportManager.loadHome(player, homeName,
+                        home -> homeEditGui.open(player, home),
+                        () -> refreshHomeList(player));
             }
             return;
         }
@@ -185,16 +188,12 @@ public class GuiListener implements Listener {
     }
 
     private void refreshHomeListAtPage(@NotNull Player player, int page) {
-        try {
-            List<HomeData> homes = teleportManager.getHomeRepository().findByPlayer(player.getUniqueId());
+        teleportManager.loadHomes(player, homes -> {
             int totalPages = Math.max(1, (homes.size() + HomeListGui.HOMES_PER_PAGE - 1) / HomeListGui.HOMES_PER_PAGE);
             int safePage = Math.min(Math.max(0, page), Math.max(0, totalPages - 1));
             playerPage.put(player.getUniqueId(), safePage);
             homeListGui.open(player, homes, safePage);
-        } catch (Exception e) {
-            plugin.getLogger().severe("Could not refresh home list page: " + e.getMessage());
-            MessageUtil.send(player, "database-error");
-        }
+        });
     }
 
     @EventHandler

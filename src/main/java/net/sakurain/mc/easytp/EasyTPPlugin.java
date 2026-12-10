@@ -7,6 +7,7 @@ import net.sakurain.mc.easytp.manager.TeleportManager;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
+import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
 import org.bukkit.command.CommandExecutor;
@@ -34,6 +35,7 @@ public class EasyTPPlugin extends JavaPlugin {
 
     private static EasyTPPlugin instance;
     private DatabaseManager databaseManager;
+    private DbExecutor dbExecutor;
     private RtpScheduler rtpScheduler;
     private RtpEngine rtpEngine;
     private TeleportManager teleportManager;
@@ -58,10 +60,13 @@ public class EasyTPPlugin extends JavaPlugin {
 
         this.databaseManager = new DatabaseManager(this);
         this.databaseManager.initialize();
+        // One worker owns every SQLite statement issued by gameplay code. Created after the schema
+        // exists, so a queued task can never arrive before the table does.
+        this.dbExecutor = new DbExecutor(this);
 
         this.rtpScheduler = RtpScheduler.create(this);
         this.rtpEngine = new RtpEngine(this, databaseManager, rtpScheduler);
-        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine);
+        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor);
         this.guiListener = new GuiListener(this, teleportManager);
 
         rtpEngine.start();
@@ -80,6 +85,11 @@ public class EasyTPPlugin extends JavaPlugin {
         }
         if (rtpScheduler != null) {
             rtpScheduler.cancelAll();
+        }
+        // Drain the queued writes before the connection goes away. Closing first would turn the
+        // last /sethome of the session into a lost transaction with a stack trace nobody reads.
+        if (dbExecutor != null && !dbExecutor.awaitTermination(5000)) {
+            getLogger().warning("Database queue did not drain within 5 seconds; the last writes may be lost.");
         }
         if (databaseManager != null) {
             databaseManager.close();
