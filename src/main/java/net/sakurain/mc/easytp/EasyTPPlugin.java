@@ -7,6 +7,7 @@ import net.sakurain.mc.easytp.manager.TeleportManager;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
@@ -53,6 +54,9 @@ public class EasyTPPlugin extends JavaPlugin {
         migrateLegacyConfig();
 
         String locale = getConfig().getString("language", "en");
+        // Console text first: MessageUtil reports its own problems through ConsoleLog, so the
+        // templates have to be in place before it runs.
+        ConsoleLog.load(this, locale);
         MessageUtil.load(this, locale);
         // Initialised before the managers so their first log lines already honour the setting.
         DebugLog.init(this);
@@ -75,7 +79,7 @@ public class EasyTPPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerListener(teleportManager), this);
         getServer().getPluginManager().registerEvents(guiListener, this);
 
-        getLogger().info("EasyTP enabled! (server: " + getServer().getName() + " " + getServer().getVersion() + ")");
+        ConsoleLog.info("lifecycle.enabled", getServer().getName(), getServer().getVersion());
     }
 
     @Override
@@ -89,7 +93,7 @@ public class EasyTPPlugin extends JavaPlugin {
         // Drain the queued writes before the connection goes away. Closing first would turn the
         // last /sethome of the session into a lost transaction with a stack trace nobody reads.
         if (dbExecutor != null && !dbExecutor.awaitTermination(5000)) {
-            getLogger().warning("Database queue did not drain within 5 seconds; the last writes may be lost.");
+            ConsoleLog.warn("lifecycle.db-not-drained");
         }
         if (databaseManager != null) {
             databaseManager.close();
@@ -98,7 +102,7 @@ public class EasyTPPlugin extends JavaPlugin {
         // automatically when their entity goes away, so they need no explicit cleanup here.
         getServer().getGlobalRegionScheduler().cancelTasks(this);
         getServer().getAsyncScheduler().cancelTasks(this);
-        getLogger().info("EasyTP disabled!");
+        ConsoleLog.info("lifecycle.disabled");
     }
 
     /**
@@ -144,8 +148,8 @@ public class EasyTPPlugin extends JavaPlugin {
                 registerCommandClass(commandClass);
             } else {
                 commandClass.unregisterAll(this);
-                getLogger().info("Command class '" + commandClass.configKey() + "' is disabled; not registering: "
-                        + String.join(", ", commandClass.commands()));
+                ConsoleLog.info("lifecycle.command-class-disabled", commandClass.configKey(),
+                        String.join(", ", commandClass.commands()));
             }
         }
 
@@ -216,17 +220,23 @@ public class EasyTPPlugin extends JavaPlugin {
         }
 
         reloadConfig();
-        MessageUtil.load(this, getConfig().getString("language", "en"));
+        String locale = getConfig().getString("language", "en");
+        // Console first, so a problem loading the language files is already reported in the locale
+        // the operator just selected.
+        ConsoleLog.load(this, locale);
+        MessageUtil.load(this, locale);
         // Re-read the debug switches so /easytp reload can turn diagnostics on or off live.
         DebugLog.init(this);
         rtpEngine.reload();
         teleportManager.onConfigReload();
 
         List<String> restartRequired = detectRestartOnlyChanges();
-        getLogger().info(restartRequired.isEmpty()
-                ? "EasyTP configuration reloaded."
-                : "EasyTP configuration reloaded; restart required for: " + String.join(", ", restartRequired));
-        DebugLog.log("reload", "debug.enabled=%s summaryInterval=%ds restartRequired=%s",
+        if (restartRequired.isEmpty()) {
+            ConsoleLog.info("lifecycle.reload-ok");
+        } else {
+            ConsoleLog.info("lifecycle.reload-restart-required", String.join(", ", restartRequired));
+        }
+        DebugLog.metric("reload", "debug.enabled=%s summaryInterval=%ds restartRequired=%s",
                 DebugLog.isEnabled(), DebugLog.summaryIntervalSeconds(), restartRequired);
         return new ReloadResult(true, restartRequired);
     }
@@ -278,7 +288,7 @@ public class EasyTPPlugin extends JavaPlugin {
             probe.loadFromString(Files.readString(file.toPath(), StandardCharsets.UTF_8));
             return true;
         } catch (IOException | InvalidConfigurationException e) {
-            getLogger().severe("config.yml could not be parsed; reload aborted: " + e.getMessage());
+            ConsoleLog.severe("lifecycle.reload-aborted", e.getMessage());
             return false;
         }
     }

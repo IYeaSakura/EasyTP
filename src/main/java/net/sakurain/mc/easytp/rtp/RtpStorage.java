@@ -2,6 +2,7 @@ package net.sakurain.mc.easytp.rtp;
 
 import net.sakurain.mc.easytp.rtp.memory.RegionState;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DebugLog;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -176,7 +177,7 @@ public class RtpStorage {
                 // Keep the slot dirty so the next flush retries it.
                 slot.dirty().set(true);
                 flushFailures.increment();
-                logWarning("Could not flush spiral index " + entry.getKey(), e);
+                ConsoleLog.warn("storage.flush-spiral-failed", entry.getKey(), e.getMessage());
             }
         }
     }
@@ -315,7 +316,7 @@ public class RtpStorage {
                 }
             });
             flushedCells.add(batch.size());
-            DebugLog.log("storage", "flushed %d spatial memory cell(s) in one transaction (now pending %d)",
+            DebugLog.log("storage", "debug.storage-flushed",
                     batch.size(), pendingCells.size());
         } catch (SQLException | RuntimeException e) {
             // Put the batch back without clobbering newer states queued in the meantime.
@@ -323,7 +324,7 @@ public class RtpStorage {
                 pendingCells.putIfAbsent(entry.getKey(), entry.getValue());
             }
             flushFailures.increment();
-            logWarning("Could not flush " + batch.size() + " RTP spatial memory cell(s)", e);
+            ConsoleLog.warn("storage.flush-cells-failed", batch.size(), e.getMessage());
         }
     }
 
@@ -404,12 +405,8 @@ public class RtpStorage {
         try {
             flush();
         } catch (RuntimeException e) {
-            logWarning("Unexpected RTP storage flush failure", e);
+            ConsoleLog.warn("storage.flush-failed", e.getMessage());
         }
-    }
-
-    private void logWarning(@NotNull String message, @NotNull Exception e) {
-        databaseManager.getLogger().warning(message + ": " + e.getMessage());
     }
 
     private record SpiralKey(@NotNull String world, @NotNull String ring) {

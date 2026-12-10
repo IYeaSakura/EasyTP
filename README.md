@@ -105,7 +105,10 @@ GUI, even though you can still browse the list.
 
 ### Localization
 - **Language Files**: Player-facing text lives in `lang/messages_en.yml` and `lang/messages_zh.yml`, selected by the `language` setting.
-- **Fallback**: Any key missing from the selected locale falls back to the bundled English file.
+- **Console Logs**: Console text lives in `lang/console_en.yml` and `lang/console_zh.yml` and follows the same setting. These two files are read from the JAR only — they are not copied to `plugins/EasyTP/`, because a stale copy on disk would hide keys added by an update.
+- **Fallback**: Any key missing from the selected locale falls back to the bundled English file. Console templates always load English first, so an untranslated line reads as English rather than as its key.
+- **Structured lines stay English**: `[RTP-PERF]` and the `key=value` lines of the periodic `[DEBUG][rtp]` summary are a record format, quoted field by field in bug reports. They are deliberately not translated.
+- **Comments are Chinese**: the bundled `config.yml` and `plugin.yml` are annotated in Chinese. This README remains the English reference for every key.
 
 ### Administration
 - **Hot Reload**: `/easytp reload` re-applies `config.yml` and the language files without restarting the server (permission `easytp.admin.reload`, default `op`).
@@ -196,7 +199,7 @@ EasyTP/
     │   └── resources/
     │       ├── plugin.yml                 # Plugin metadata and permissions
     │       ├── config.yml                 # Default configuration
-    │       └── lang/                      # messages_en.yml, messages_zh.yml
+    │       └── lang/                      # messages_en/zh.yml, console_en/zh.yml
     └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5: DatabaseManager, HomeRepository
 ```
 
@@ -228,7 +231,7 @@ On first startup, the plugin generates:
 
 - `plugins/EasyTP/config.yml`
 - `plugins/EasyTP/data.db` (SQLite; homes and RTP spatial memory)
-- `plugins/EasyTP/lang/messages_<locale>.yml`
+- `plugins/EasyTP/lang/messages_<locale>.yml` (console templates stay inside the JAR)
 
 ---
 
@@ -320,7 +323,7 @@ All configuration is located in `plugins/EasyTP/config.yml`.
 
 | Section | Description |
 |---------|-------------|
-| `language` | Locale to load: `en` or `zh` |
+| `language` | Locale for player messages and console logs: `en` or `zh` |
 | `database` | SQLite file name |
 | `commands` | Per-class switches and per-command cooldown / delay |
 | `rtp` | Spiral sampling, spatial memory, preload pool, safety options |
@@ -335,7 +338,7 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `language` | `zh` | Locale file to load |
+| `language` | `zh` | Locale for messages and console logs |
 | `database.file` | `data.db` | SQLite file, relative to `plugins/EasyTP/` |
 | `commands.<class>.enable` | `true` | Class switch: `rtp`, `player-teleport`, `home`. Off = commands unregistered |
 | `commands.<command>.cooldown` | `rtp` 15, `tpa`/`tphere` 15, others 0 | Cooldown in seconds, counted per player |

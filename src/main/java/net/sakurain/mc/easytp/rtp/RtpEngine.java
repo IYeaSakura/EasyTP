@@ -9,6 +9,7 @@ import net.sakurain.mc.easytp.rtp.pool.RtpPool;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.rtp.spiral.SpiralCoordinateGenerator;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.ServerCompat;
 import org.bukkit.*;
@@ -207,7 +208,7 @@ public class RtpEngine {
         Location hot = tryHotPool(world, pool);
         if (hot != null) {
             statServedHot.increment();
-            DebugLog.log("rtp", "%s served from the hot pool at %s", player.getName(), formatLocation(hot));
+            DebugLog.log("rtp", "debug.hot-pool-served", player.getName(), formatLocation(hot));
             onSuccess.accept(new Delivery(hot, Source.HOT_POOL));
             return;
         }
@@ -216,20 +217,20 @@ public class RtpEngine {
         RtpLocation cold = pool.pollCold();
         if (cold != null) {
             statServedCold.increment();
-            DebugLog.log("rtp", "%s serving from the cold pool %s[%d, %d]",
+            DebugLog.log("rtp", "debug.cold-pool-served",
                     player.getName(), cold.worldName(), (int) cold.x(), (int) cold.z());
             // A pooled location can go stale while the pool sits idle (its chunk unloads, or the
             // terrain changed). Fall back to generating a fresh one rather than failing outright.
             loadAndDeliver(player, cold, location -> onSuccess.accept(new Delivery(location, Source.COLD_POOL)), () -> {
                 statStaleFallbacks.increment();
-                DebugLog.log("rtp", "%s: pooled location %s[%d, %d] no longer validates; generating a fresh one",
+                DebugLog.log("rtp", "debug.cold-pool-stale",
                         player.getName(), cold.worldName(), (int) cold.x(), (int) cold.z());
                 enqueueForFreshLocation(player, world, pool, onSuccess, onFailure);
             });
             return;
         }
 
-        DebugLog.log("rtp", "%s: pools are empty; queueing for a fresh location", player.getName());
+        DebugLog.log("rtp", "debug.queueing", player.getName());
         enqueueForFreshLocation(player, world, pool, onSuccess, onFailure);
     }
 
@@ -241,13 +242,13 @@ public class RtpEngine {
                                          @NotNull Consumer<Delivery> onSuccess, @NotNull Runnable onFailure) {
         if (!pool.queuePlayer(player, pool.currentGeneration())) {
             statQueueRejected.increment();
-            DebugLog.log("rtp", "%s: RTP queue is full (max %d); failing the request",
+            DebugLog.log("rtp", "debug.queue-full",
                     player.getName(), params.maxQueuedPlayers());
             onFailure.run();
             return;
         }
         statQueued.increment();
-        DebugLog.log("rtp", "%s: queued (waiting=%d, timeout=%ds, max queued=%d)",
+        DebugLog.log("rtp", "debug.queued",
                 player.getName(), pool.waitingSize(), params.playerWaitTimeoutSeconds(), params.maxQueuedPlayers());
         pendingCallbacks.put(player.getUniqueId(), new RtpCallback(onSuccess, onFailure));
         scheduler.runAsync(() -> refillWorld(world, Math.max(4, params.poolBaseSize() / 2)));
@@ -256,7 +257,7 @@ public class RtpEngine {
             if (pendingCallbacks.remove(player.getUniqueId()) != null) {
                 pool.removePlayer(player.getUniqueId());
                 statWaitTimeouts.increment();
-                DebugLog.log("rtp", "%s: timed out after %ds waiting for a pooled location",
+                DebugLog.log("rtp", "debug.wait-timeout",
                         player.getName(), params.playerWaitTimeoutSeconds());
                 onFailure.run();
             }
@@ -286,7 +287,7 @@ public class RtpEngine {
         for (String name : plugin.getConfig().getStringList("rtp.unsafe-blocks")) {
             Material material = ServerCompat.material(name);
             if (material == null) {
-                plugin.getLogger().warning("Unknown unsafe block material: " + name);
+                ConsoleLog.warn("config.unknown-unsafe-block", name);
             } else {
                 set.add(material);
             }
@@ -301,7 +302,7 @@ public class RtpEngine {
             try {
                 set.add(NamespacedKey.minecraft(name.toLowerCase(Locale.ROOT)));
             } catch (IllegalArgumentException e) {
-                plugin.getLogger().warning("Invalid biome key in rtp.biome-blacklist: " + name);
+                ConsoleLog.warn("config.invalid-biome-key", name);
             }
         }
         return set;
@@ -378,7 +379,7 @@ public class RtpEngine {
     private Location fastRevalidate(@NotNull World world, int x, int y, int z) {
         Location location = new Location(world, x, y, z);
         if (!Bukkit.isOwnedByCurrentRegion(location)) {
-            DebugLog.log("rtp", "skipping hot-pool revalidation of %s: region not owned by this thread",
+            DebugLog.log("rtp", "debug.region-skip-revalidate",
                     formatLocation(location));
             return null;
         }
@@ -417,7 +418,7 @@ public class RtpEngine {
             int needed = target - pending;
             if (needed > 0) {
                 int toGenerate = Math.min(needed, params.poolBaseSize());
-                DebugLog.log("rtp", "refill[%s]: online=%d target=%d pending=%d -> generating %d",
+                DebugLog.metric("rtp", "refill[%s]: online=%d target=%d pending=%d -> generating %d",
                         world.getName(), online, target, pending, toGenerate);
                 refillWorld(world, toGenerate);
             }
@@ -550,7 +551,7 @@ public class RtpEngine {
                             RegionState reason = determineUnsafeReason(world, snapshot, candidate.x(), candidate.z());
                             spatialMemory.markUnsafe(world, candidate.x(), candidate.z(), reason);
                             statUnsafe.increment();
-                            DebugLog.log("rtp", "rejected %s[%d, %d] as %s",
+                            DebugLog.log("rtp", "debug.rejected-candidate",
                                     world.getName(), candidate.x(), candidate.z(), reason.getKey());
                         }
                     });
@@ -561,7 +562,7 @@ public class RtpEngine {
      * Report a failed chunk load. The in-flight slot is released by the caller that acquired it.
      */
     private void logLoadFailure(@NotNull String phase, @NotNull Throwable error) {
-        plugin.getLogger().warning(phase + ": async chunk load failed: " + error.getMessage());
+        ConsoleLog.warn("rtp.chunk-load-failed", phase, error.getMessage());
     }
 
     /**
@@ -578,7 +579,7 @@ public class RtpEngine {
         inFlightLoads.incrementAndGet();
         statLoadsRequested.increment();
         long startedAt = System.nanoTime();
-        DebugLog.log("rtp", "%s: requesting %s[%d, %d] (in-flight %d/%d)",
+        DebugLog.log("rtp", "debug.chunk-requested",
                 phase, world.getName(), chunkX, chunkZ, inFlightLoads.get(), params.maxInFlightLoads());
         CompletableFuture<Chunk> future;
         try {
@@ -586,7 +587,7 @@ public class RtpEngine {
         } catch (RuntimeException e) {
             inFlightLoads.decrementAndGet();
             statLoadsFailed.increment();
-            DebugLog.log("rtp", "%s: %s[%d, %d] could not even be requested: %s",
+            DebugLog.log("rtp", "debug.chunk-request-failed",
                     phase, world.getName(), chunkX, chunkZ, e.getMessage());
             logLoadFailure(phase, e);
             onFailed.run();
@@ -622,7 +623,7 @@ public class RtpEngine {
         statSlowestLoadMillis.accumulateAndGet(elapsedMillis, Math::max);
         if (elapsedMillis >= SLOW_LOAD_MILLIS) {
             statSlowLoads.increment();
-            DebugLog.log("rtp", "%s: %s[%d, %d] took %dms", phase, world.getName(), chunkX, chunkZ, elapsedMillis);
+            DebugLog.log("rtp", "debug.chunk-slow", phase, world.getName(), chunkX, chunkZ, elapsedMillis);
         }
     }
 
@@ -662,7 +663,7 @@ public class RtpEngine {
         Location hot = tryHotPool(world, pool);
         if (hot != null) {
             callback.onSuccess().accept(new Delivery(hot, Source.HOT_POOL));
-            DebugLog.log("rtp", "fulfilled waiting player %s from the hot pool", player.getName());
+            DebugLog.log("rtp", "debug.hot-pool-fulfilled", player.getName());
             return;
         }
         RtpLocation cold = pool.pollCold();
@@ -857,7 +858,7 @@ public class RtpEngine {
         int chunkX = x >> 4;
         int chunkZ = z >> 4;
         if (!Bukkit.isOwnedByCurrentRegion(world, chunkX, chunkZ)) {
-            DebugLog.log("rtp", "refusing synchronous column scan at %s[%d, %d]: region not owned by this thread",
+            DebugLog.log("rtp", "debug.region-skip-scan",
                     world.getName(), x, z);
             return null;
         }
@@ -926,21 +927,21 @@ public class RtpEngine {
         long slow = statSlowLoads.sumThenReset();
         long slowestMillis = statSlowestLoadMillis.getAndSet(0L);
 
-        DebugLog.log("rtp", "---- RTP summary over %ds ----", elapsedSeconds);
-        DebugLog.log("rtp", "chunk loads: requested=%d ok=%d failed=%d slow(>=%dms)=%d slowest=%dms",
+        DebugLog.metric("rtp", "---- RTP summary over %ds ----", elapsedSeconds);
+        DebugLog.metric("rtp", "chunk loads: requested=%d ok=%d failed=%d slow(>=%dms)=%d slowest=%dms",
                 requested, succeeded, failed, SLOW_LOAD_MILLIS, slow, slowestMillis);
-        DebugLog.log("rtp", "throttle: in-flight=%d/%d backpressureSkips=%d idleSkips=%d",
+        DebugLog.metric("rtp", "throttle: in-flight=%d/%d backpressureSkips=%d idleSkips=%d",
                 inFlightLoads.get(), params.maxInFlightLoads(),
                 statBackpressureSkips.sumThenReset(), statIdleSkips.sumThenReset());
-        DebugLog.log("rtp", "pipeline: generated=%d borderRejected=%d memoryRejected=%d validated=%d unsafe=%d",
+        DebugLog.metric("rtp", "pipeline: generated=%d borderRejected=%d memoryRejected=%d validated=%d unsafe=%d",
                 statGenerated.sumThenReset(), statRejectedBorder.sumThenReset(), statRejectedMemory.sumThenReset(),
                 statValidated.sumThenReset(), statUnsafe.sumThenReset());
-        DebugLog.log("rtp", "serve: hot=%d cold=%d queued=%d queueRejected=%d waitTimeouts=%d staleFallbacks=%d",
+        DebugLog.metric("rtp", "serve: hot=%d cold=%d queued=%d queueRejected=%d waitTimeouts=%d staleFallbacks=%d",
                 statServedHot.sumThenReset(), statServedCold.sumThenReset(), statQueued.sumThenReset(),
                 statQueueRejected.sumThenReset(), statWaitTimeouts.sumThenReset(), statStaleFallbacks.sumThenReset());
-        DebugLog.log("rtp", "spatial memory: hits=%d misses=%d cachedCells=%d",
+        DebugLog.metric("rtp", "spatial memory: hits=%d misses=%d cachedCells=%d",
                 spatialMemory.drainHits(), spatialMemory.drainMisses(), spatialMemory.cacheSize());
-        DebugLog.log("rtp", "storage: cellsFlushed=%d spiralFlushed=%d failures=%d pendingCells=%d",
+        DebugLog.metric("rtp", "storage: cellsFlushed=%d spiralFlushed=%d failures=%d pendingCells=%d",
                 storage.drainFlushedCells(), storage.drainFlushedSpiral(),
                 storage.drainFlushFailures(), storage.pendingCellCount());
 
@@ -953,7 +954,7 @@ public class RtpEngine {
             // probed chunks are being retained. A value that stays near the pool size while the
             // server is otherwise idle means the pool is pinning chunks.
             int stillLoaded = pool.countValidated(this::isLocationChunkLoaded);
-            DebugLog.log("rtp", "pool[%s]: hot=%d cold=%d candidates=%d waiting=%d chunksStillLoaded=%d/%d",
+            DebugLog.metric("rtp", "pool[%s]: hot=%d cold=%d candidates=%d waiting=%d chunksStillLoaded=%d/%d",
                     world.getName(), pool.hotSize(), pool.coldSize(), pool.candidateSize(),
                     pool.waitingSize(), stillLoaded, pool.validatedSize());
         }

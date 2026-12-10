@@ -100,7 +100,10 @@
 
 ### 本地化
 - **语言文件**：玩家可见文本位于 `lang/messages_en.yml` 和 `lang/messages_zh.yml`，由 `language` 设置选择。
-- **回退**：所选语言中缺失的键会回退到内置的英文文件。
+- **控制台日志**：控制台文本位于 `lang/console_en.yml` 和 `lang/console_zh.yml`，同样跟随 `language`。这两份文件**只从 JAR 读取**，不会复制到 `plugins/EasyTP/`——数据目录里的旧副本会静默掩盖新版本新增的键。
+- **回退**：所选语言中缺失的键会回退到内置的英文文件。控制台模板永远先加载英文，因此漏译的行显示英文而不是键名。
+- **记录行固定英文**：`[RTP-PERF]` 与周期性 `[DEBUG][rtp]` 汇总中的 `key=value` 行是记录格式，会被逐字段贴进 issue，因此有意不翻译。
+- **注释为中文**：内置的 `config.yml` 与 `plugin.yml` 使用中文注释；英文用户请以 `README.md` 的配置参考为准。
 
 ### 管理
 - **热重载**：`/easytp reload` 无需重启服务器即可重新应用 `config.yml` 与语言文件（权限 `easytp.admin.reload`，默认 `op`）。
@@ -188,7 +191,7 @@ EasyTP/
     │   └── resources/
     │       ├── plugin.yml                 # 插件元数据与权限
     │       ├── config.yml                 # 默认配置
-    │       └── lang/                      # messages_en.yml、messages_zh.yml
+    │       └── lang/                      # messages_en/zh.yml、console_en/zh.yml
     └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5：DatabaseManager、HomeRepository
 ```
 
@@ -219,7 +222,7 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 
 - `plugins/EasyTP/config.yml`
 - `plugins/EasyTP/data.db`（SQLite；家与 RTP 空间记忆）
-- `plugins/EasyTP/lang/messages_<locale>.yml`
+- `plugins/EasyTP/lang/messages_<locale>.yml`（控制台模板保留在 JAR 内）
 
 ---
 
@@ -307,7 +310,7 @@ mvn clean package
 
 | 分区 | 说明 |
 |------|------|
-| `language` | 加载的语言：`en` 或 `zh` |
+| `language` | 玩家消息与控制台日志的语言：`en` 或 `zh` |
 | `database` | SQLite 数据库文件名 |
 | `commands` | 类级开关与按命令的冷却 / 延迟 |
 | `rtp` | 螺旋采样、空间记忆、预载池与安全选项 |
@@ -322,7 +325,7 @@ mvn clean package
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `language` | `zh` | 加载的语言文件 |
+| `language` | `zh` | 消息与控制台日志的语言 |
 | `database.file` | `data.db` | SQLite 文件，相对于 `plugins/EasyTP/` |
 | `commands.<class>.enable` | `true` | 类级开关：`rtp`、`player-teleport`、`home`。关闭即注销该类命令 |
 | `commands.<command>.cooldown` | `rtp` 15、`tpa`/`tphere` 15、其余 0 | 冷却秒数，按玩家独立计时 |

@@ -4,6 +4,7 @@ import net.sakurain.mc.easytp.EasyTPPlugin;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
@@ -93,9 +94,9 @@ public class DatabaseManager {
             createTables();
             migrateLegacyHomes();
         } catch (ClassNotFoundException e) {
-            logger.severe("SQLite JDBC driver not found: " + e.getMessage());
+            logger.severe(ConsoleLog.format("storage.db-driver-missing", e.getMessage()));
         } catch (SQLException e) {
-            logger.severe("Could not connect to SQLite database: " + e.getMessage());
+            logger.severe(ConsoleLog.format("storage.db-open-failed", e.getMessage()));
         } finally {
             lock.unlock();
         }
@@ -189,7 +190,7 @@ public class DatabaseManager {
                 try {
                     connection.close();
                 } catch (SQLException e) {
-                    logger.warning("Error closing database: " + e.getMessage());
+                    logger.warning(ConsoleLog.format("storage.db-close-failed", e.getMessage()));
                 } finally {
                     connection = null;
                 }
@@ -221,8 +222,7 @@ public class DatabaseManager {
             if (!"wal".equalsIgnoreCase(journalMode)) {
                 // WAL needs a local filesystem; a network share can refuse it. Say so instead of
                 // silently keeping the behaviour this change was meant to remove.
-                logger.warning("SQLite kept journal_mode=" + journalMode
-                        + " instead of WAL; home reads will queue behind writes.");
+                logger.warning(ConsoleLog.format("storage.wal-refused", journalMode));
             }
             // NORMAL is the documented pairing for WAL: no fsync per commit, but the database file
             // cannot be corrupted by a crash — at worst the last few transactions are lost, which for
@@ -262,13 +262,12 @@ public class DatabaseManager {
                 }
             });
             if ("ok".equalsIgnoreCase(result)) {
-                logger.info("SQLite integrity check passed (" + databaseFile.getName() + ").");
+                logger.info(ConsoleLog.format("storage.integrity-ok", databaseFile.getName()));
             } else {
-                logger.severe("SQLite integrity check FAILED for " + databaseFile.getName()
-                        + ": " + result + " -- back up the file and consider VACUUM INTO a fresh copy.");
+                logger.severe(ConsoleLog.format("storage.integrity-failed", databaseFile.getName(), result));
             }
         } catch (SQLException e) {
-            logger.warning("Could not run SQLite integrity check: " + e.getMessage());
+            logger.warning(ConsoleLog.format("storage.integrity-error", e.getMessage()));
         }
     }
 
@@ -316,7 +315,7 @@ public class DatabaseManager {
             try {
                 uuid = UUID.fromString(uuidString);
             } catch (IllegalArgumentException e) {
-                logger.warning("Skipping invalid UUID in homes.yml: " + uuidString);
+                logger.warning(ConsoleLog.format("storage.legacy-invalid-uuid", uuidString));
                 continue;
             }
 
@@ -347,19 +346,19 @@ public class DatabaseManager {
                     repository.save(data);
                     count++;
                 } catch (SQLException e) {
-                    logger.warning("Failed to migrate home " + homeName + " for " + uuid + ": " + e.getMessage());
+                    logger.warning(ConsoleLog.format("storage.legacy-migrate-failed", homeName, uuid, e.getMessage()));
                 }
             }
         }
 
-        logger.info("Migrated " + count + " homes from homes.yml to SQLite.");
+        logger.info(ConsoleLog.format("storage.legacy-migrated", count));
 
         File migratedFile = new File(dataFolder, "homes.yml.migrated");
         if (migratedFile.exists()) {
             migratedFile.delete();
         }
         if (!legacyFile.renameTo(migratedFile)) {
-            logger.warning("Could not rename homes.yml to homes.yml.migrated; deleting instead.");
+            logger.warning(ConsoleLog.format("storage.legacy-rename-failed"));
             legacyFile.delete();
         }
     }

@@ -50,21 +50,47 @@ public final class DebugLog {
     }
 
     /**
-     * Log one debug line. {@code message} is used verbatim when no arguments are supplied, so a
-     * literal {@code %} in a message is never reinterpreted.
+     * Log one debug line in the configured language.
+     *
+     * @param category the greppable tag, e.g. {@code rtp}
+     * @param key      the template key inside {@code lang/console_<locale>.yml}
+     * @param args     formatter arguments
      */
-    public static void log(@NotNull String category, @NotNull String message, @NotNull Object... args) {
+    public static void log(@NotNull String category, @NotNull String key, @NotNull Object... args) {
+        if (!enabled) {
+            return;
+        }
+        emit(category, ConsoleLog.format(key, args));
+    }
+
+    /**
+     * Log one debug line verbatim, without a translation lookup.
+     *
+     * <p>Reserved for {@code key=value} statistics — the per-tick counters and the periodic summary.
+     * Those lines are read by shape (grep, awk, a paste into an issue) rather than as prose, so they
+     * stay in one language whatever {@code language} is set to. Everything that reads like a sentence
+     * belongs in {@link #log(String, String, Object...)} instead.</p>
+     *
+     * @param category the greppable tag
+     * @param format   a {@link String#format} pattern, used as-is
+     * @param args     formatter arguments
+     */
+    public static void metric(@NotNull String category, @NotNull String format, @NotNull Object... args) {
         if (!enabled) {
             return;
         }
         String rendered;
         try {
-            rendered = args.length == 0 ? message : String.format(Locale.ROOT, message, args);
+            rendered = args.length == 0 ? format : String.format(Locale.ROOT, format, args);
         } catch (RuntimeException e) {
             // Debug lines are emitted from inside the RTP pipeline and the chunk-load callbacks, so
             // a malformed format string must never escape into the caller.
-            rendered = message + " [debug format error: " + e.getMessage() + "]";
+            rendered = format + " [debug format error: " + e.getMessage() + "]";
         }
+        emit(category, rendered);
+    }
+
+    private static void emit(@NotNull String category, @NotNull String rendered) {
         logger.info(PREFIX + "[" + category + "] " + rendered);
     }
 }

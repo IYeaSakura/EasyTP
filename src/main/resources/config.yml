@@ -1,40 +1,40 @@
-# EasyTP configuration
-# Language files are located in plugins/EasyTP/lang/
-# Supported values: en, zh
+# EasyTP 配置文件
+#
+# 语言文件位于 plugins/EasyTP/lang/，控制台日志模板内置在插件 JAR 中。
+# 可选值：en、zh
+# 该设置同时决定玩家消息与控制台日志的语言。例外是形如 key=value 的记录行
+# （[RTP-PERF]、周期性 [DEBUG][rtp] 汇总），它们固定为英文，便于 grep 与贴进 issue。
 language: zh
 
-# SQLite database settings
+# SQLite 数据库设置
 database:
-  # Database file path, relative to plugins/EasyTP/
+  # 数据库文件路径，相对于 plugins/EasyTP/
   file: "data.db"
 
-# Debug logging. Leave this off in normal operation — it is verbose.
-# When enabled, EasyTP writes detailed diagnostics to the server console, including a periodic
-# RTP pipeline summary (chunk load timings, backpressure skips, pool contents, how many pooled
-# chunks are still loaded, spatial-memory hit rate and storage flush activity). This is the
-# intended tool for diagnosing memory or lag problems caused by random teleport.
+# 调试日志。日常运行请保持关闭——输出非常频繁。
+# 开启后，EasyTP 会向服务端控制台输出详细诊断信息，其中包括周期性的 RTP 流水线汇总
+# （区块加载耗时、背压跳过次数、池内容、池中区块仍被加载的数量、空间记忆命中率、
+# 存储刷写情况）。这是排查随机传送引起的内存或卡顿问题的首选工具。
 debug:
   enabled: false
-  # Seconds between RTP pipeline summaries
+  # 两次 RTP 流水线汇总之间的间隔（秒）
   summary-interval-seconds: 30
 
-# Command settings.
+# 命令设置。
 #
-# enable   - Per command class. Disabling a class unregisters its commands entirely, so
-#            players cannot see or run them. Changing this needs a server restart.
-# cooldown - Per individual command, in seconds. Counted separately for every player and
-#            never shared between players. 0 disables the cooldown.
-# delay    - Per individual command, in seconds. Countdown before the teleport completes.
-#            Only meaningful for commands that initiate a teleport; /tpaccept reuses the
-#            delay of the /tpa or /tphere request it accepts.
+# enable   - 按命令组开关。禁用一个命令组会彻底注销其中的命令，玩家既看不到也无法执行。
+#            修改该项需要重启服务器。
+# cooldown - 按单条命令设置，单位秒。每个玩家独立计时，玩家之间不共享。设为 0 表示不冷却。
+# delay    - 按单条命令设置，单位秒。传送完成前的倒计时。
+#            只对会发起传送的命令有意义；/tpaccept 沿用它所接受的 /tpa 或 /tphere 请求的延迟。
 commands:
-  # --- Class: RTP (/rtp) ---
+  # --- 命令组：RTP（/rtp）---
   rtp:
     enable: true
     cooldown: 15
     delay: 5
 
-  # --- Class: player teleports (/tpa, /tphere, /tpaccept, /tpdeny) ---
+  # --- 命令组：玩家互传（/tpa、/tphere、/tpaccept、/tpdeny）---
   player-teleport:
     enable: true
   tpa:
@@ -48,7 +48,7 @@ commands:
   tpdeny:
     cooldown: 0
 
-  # --- Class: homes (/home, /sethome, /homelist, /delhome) ---
+  # --- 命令组：家（/home、/sethome、/homelist、/delhome）---
   home:
     enable: true
     cooldown: 0
@@ -62,25 +62,24 @@ commands:
 
 rtp:
   enabled: true
-  # Log one line per /rtp request with how long it took and what it cost the server: search and
-  # total duration, process CPU time and load, heap usage, TPS and average tick time. Enabled by
-  # default; set to false to suppress the [RTP-PERF] lines entirely.
+  # 每次 /rtp 请求输出一行日志，记录耗时与对服务端的开销：搜索耗时与总耗时、进程 CPU
+  # 时间与负载、堆内存、TPS 与平均 tick 耗时。默认开启；设为 false 可完全关闭 [RTP-PERF]。
   performance-report:
     enabled: true
-  # Fallback search distance, used only when rtp.spiral.ring-zones is not configured.
+  # 兜底搜索距离，仅在未配置 rtp.spiral.ring-zones 时使用。
   min-radius: 2000
   max-radius: 5000
-  # Overworld only: when true, /rtp will only accept locations with open sky above the player.
-  # When false, it falls back to the first safe non-liquid spot (caves or under trees).
+  # 仅主世界生效：为 true 时 /rtp 只接受上方无遮挡的位置；为 false 时退回到第一个安全的
+  # 非液体落点（洞穴中或树下）。
   overworld-surface-only: true
-  # Maximum blocks to scan downward from the surface when searching for a safe spot
+  # 寻找安全落点时向下扫描的最大方块数
   max-scan-depth: 16
-  # Spiral coordinate generator settings
+  # 螺旋坐标生成器设置
   spiral:
-    # Average distance between spiral sample points in blocks
+    # 螺旋采样点的平均间距（方块）
     grid-spacing: 16
-    # Weighted ring zones. The generator picks a ring by weight and advances its own spiral index.
-    # If ring-zones is omitted, min-radius and max-radius are used as a single zone.
+    # 带权重的环带。生成器按权重挑选环带，并各自推进自己的螺旋索引。
+    # 若省略 ring-zones，则用 min-radius 与 max-radius 构成单一环带。
     ring-zones:
       near:
         min-radius: 2000
@@ -94,33 +93,31 @@ rtp:
         min-radius: 5000
         max-radius: 7500
         weight: 20
-  # Persistent spatial memory grid. Cells marked unsafe are skipped without loading chunks.
+  # 持久化空间记忆网格。标记为不安全的格子会被跳过，且不会加载对应区块。
   spatial-memory:
-    # Cell size in blocks. Larger cells mean fewer records but coarser skips.
+    # 格子边长（方块）。格子越大，记录越少，但跳过粒度越粗。
     cell-size: 32
-    # Maximum number of cells kept in memory. Least-recently-used cells are evicted first
-    # and re-read from the database on demand, so this only trades memory for repeat
-    # lookups. Raise it if /rtp re-checks the same regions often.
+    # 内存中保留的最大格子数。最少使用的格子先被淘汰，再次需要时从数据库重新读取，
+    # 因此这里只是在内存与重复查询之间做取舍。若 /rtp 经常重复检查同一批区域，可以调大。
     max-entries: 50000
-  # Preload pool settings
+  # 预载池设置
   pool:
-    # Target validated locations = base-size + online-players * size-multiplier
+    # 目标已校验位置数 = base-size + 在线玩家数 * size-multiplier
     base-size: 12
     size-multiplier: 2.0
-    # Maximum number of candidates validated per tick (a request *rate*, not a concurrency cap)
+    # 每 tick 最多校验的候选点数量（这是请求速率，不是并发上限）
     max-validations-per-tick: 2
-    # Maximum asynchronous chunk loads submitted per tick (also a request rate)
+    # 每 tick 最多提交的异步区块加载数（同样是请求速率）
     max-chunk-loads-per-tick: 2
-    # Hard cap on chunk loads allowed in flight at once. This is the real backpressure: the
-    # per-tick settings above only limit how fast requests are issued, and without this cap a
-    # slow terrain generation piles up an unbounded queue of pending chunk IO, which can
-    # exhaust the heap. Lower it if the server struggles.
+    # 同时允许的在途区块加载硬上限。这才是真正的背压：上面两个每 tick 设置只限制请求
+    # 发出的速度，没有这个上限时，缓慢的地形生成会堆积出无界的待处理区块 IO 队列，
+    # 足以耗尽堆内存。服务端吃力时优先调小它。
     max-in-flight-loads: 8
-    # How long a queued player waits when the pool is empty before receiving a failure message
+    # 池为空时，排队玩家在收到失败消息前的等待时长（秒）
     player-wait-timeout-seconds: 15
-    # Maximum players that can be queued while waiting for the pool to refill
+    # 等待池补充期间允许排队的玩家上限
     max-queued-players: 10
-  # Biomes to skip during Overworld searches (avoids expensive block checks in oceans/rivers)
+  # 主世界搜索时跳过的生物群系（避免在海洋/河流中做昂贵的方块检查）
   biome-blacklist:
     - OCEAN
     - DEEP_OCEAN
@@ -134,9 +131,9 @@ rtp:
     - DEEP_FROZEN_OCEAN
     - RIVER
     - FROZEN_RIVER
-  # Whether teleporting onto liquid surfaces is allowed
+  # 是否允许传送到液体表面
   allow-liquid: false
-  # Blocks considered unsafe to stand on
+  # 视为不可站立的方块
   unsafe-blocks:
     - LAVA
     - CACTUS
@@ -145,52 +142,51 @@ rtp:
     - MAGMA_BLOCK
     - SWEET_BERRY_BUSH
     - WITHER_ROSE
-  # Structure teleport settings
+  # 结构传送设置
   structure:
-    # DEPRECATED. /rtp structure is disabled by default and slated for removal.
-    # Set to true to re-enable the legacy behaviour.
+    # 已废弃。/rtp structure 默认关闭，并计划移除。
+    # 设为 true 可重新启用旧行为。
     enabled: false
-    # Maximum distance from the structure to look for a safe landing
+    # 在结构周围寻找安全落点的最大距离
     max-safe-distance: 256
 
-# Home settings
+# 家设置
 home:
-  # Maximum number of homes per player
+  # 每位玩家的家数量上限
   max-homes: 5
 
-# TPA request settings
+# TPA 请求设置
 tpa:
   enabled: true
-  # How long a request remains valid (seconds)
+  # 请求的有效期（秒）
   timeout: 30
 
-# Global teleport presentation
+# 全局传送表现
 teleport:
-  # Show the on-screen title countdown while a delayed teleport is pending
+  # 延迟传送等待期间是否显示屏幕上的标题倒计时
   show-title: true
-  # Allow teleports that move a player to a different dimension. When false, /home, /tpa,
-  # /tphere and teleporting from the /homelist GUI are refused when the destination is in
-  # another dimension, and the player is told why.
+  # 是否允许跨维度传送。为 false 时，若目标位于其他维度，/home、/tpa、/tphere 以及
+  # 从 /homelist GUI 发起的传送都会被拒绝，并告知玩家原因。
   allow-cross-dimension: true
 
-# Per-command dimension whitelist.
+# 按命令配置的维度白名单。
 #
-# A command may only be used while the player stands in one of the listed dimensions.
-# Valid values: OVERWORLD, NETHER, THE_END. (NORMAL, WORLD and END are accepted as aliases, and
-# any environment's Bukkit enum name works too.) Entries that mean nothing are reported once and
-# ignored, never treated as "deny everywhere".
+# 命令只能在列出的维度中使用。
+# 可用值：OVERWORLD、NETHER、THE_END。（NORMAL、WORLD、END 作为别名同样接受，
+# 任何维度的 Bukkit 枚举名也都可以。）无意义的条目会被报告一次后忽略，
+# 绝不会被当作"所有维度都拒绝"。
 #
-# A missing or empty list means "no restriction" (every dimension is allowed), which is the
-# default. To stop a command entirely, switch off its command class under `commands` instead.
+# 缺失或为空的列表表示"不限制"（允许所有维度），这也是默认行为。若要彻底停用某条命令，
+# 请改为关闭 `commands` 下对应的命令组。
 #
-# Note this gates where a command is *used*, not where it teleports to — use
-# `teleport.allow-cross-dimension` for the latter.
+# 注意：这里限制的是命令的"使用位置"，而不是传送的目的地——后者请用
+# `teleport.allow-cross-dimension`。
 #
-# /homelist is intentionally absent: opening the GUI only displays information, so it works in
-# every dimension. The actions inside it are gated individually, following the equivalent command:
-#   - teleporting to a home  -> dimensions.home  + teleport.allow-cross-dimension
-#   - relocating a home      -> dimensions.sethome
-#   - deleting a home        -> dimensions.delhome
+# /homelist 有意不在其中：打开 GUI 只是展示信息，因此在所有维度都可用。
+# GUI 内的操作会逐项受限，与对应的命令保持一致：
+#   - 传送到某个家  -> dimensions.home  + teleport.allow-cross-dimension
+#   - 修改家的坐标  -> dimensions.sethome
+#   - 删除某个家    -> dimensions.delhome
 dimensions:
   rtp: [OVERWORLD, NETHER, THE_END]
   home: [OVERWORLD, NETHER, THE_END]
@@ -201,6 +197,6 @@ dimensions:
   tpaccept: [OVERWORLD, NETHER, THE_END]
   tpdeny: [OVERWORLD, NETHER, THE_END]
 
-# Teleport visual and audio effects
+# 传送的视觉与音效
 effects:
   enabled: true

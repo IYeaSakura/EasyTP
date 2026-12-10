@@ -110,7 +110,7 @@ public final class MessageUtil {
         try (InputStreamReader reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
             return YamlConfiguration.loadConfiguration(reader);
         } catch (IOException e) {
-            plugin.getLogger().warning("Could not read default language file " + fileName + ": " + e.getMessage());
+            ConsoleLog.warn("config.lang-read-failed", fileName, e.getMessage());
             return null;
         }
     }

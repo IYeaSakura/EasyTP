@@ -1,0 +1,78 @@
+# Console log templates, English.
+#
+# This file is read from the plugin JAR and selected by `language` in config.yml. It is NOT copied
+# to plugins/EasyTP/, because console text is a developer surface rather than a server setting.
+# Placeholders use java.util.Formatter rules (%s, %d, %.1f).
+#
+# Lines whose shape is `key=value` — [RTP-PERF], the periodic [DEBUG][rtp] summary — are not in this
+# file: they stay English on purpose so they can be grepped and quoted in bug reports.
+console:
+  lifecycle:
+    enabled: "EasyTP enabled! (server: %s %s)"
+    disabled: "EasyTP disabled!"
+    command-class-disabled: "Command class '%s' is disabled; not registering: %s"
+    reload-ok: "EasyTP configuration reloaded."
+    reload-restart-required: "EasyTP configuration reloaded; restart required for: %s"
+    reload-aborted: "config.yml could not be parsed; reload aborted: %s"
+    db-not-drained: "Database queue did not drain within 5 seconds; the last writes may be lost."
+  storage:
+    save-failed: "Could not save home: %s"
+    load-failed: "Could not load home: %s"
+    delete-failed: "Could not delete home: %s"
+    refresh-names-failed: "Could not refresh home names: %s"
+    load-many-failed: "Could not load homes: %s"
+    relocate-failed: "Could not update home location: %s"
+    rename-failed: "Could not rename home: %s"
+    flush-failed: "Unexpected RTP storage flush failure: %s"
+    flush-spiral-failed: "Could not flush the spiral index %s: %s"
+    flush-cells-failed: "Could not flush %d RTP spatial memory cell(s): %s"
+    db-driver-missing: "SQLite JDBC driver not found: %s"
+    db-open-failed: "Could not connect to SQLite database: %s"
+    db-close-failed: "Error closing the database: %s"
+    wal-refused: "SQLite kept journal_mode=%s instead of WAL; home reads will queue behind writes."
+    integrity-ok: "SQLite integrity check passed (%s)."
+    integrity-failed: "SQLite integrity check FAILED for %s: %s -- back up the file and consider VACUUM INTO a fresh copy."
+    integrity-error: "Could not run the SQLite integrity check: %s"
+    legacy-invalid-uuid: "Skipping invalid UUID in homes.yml: %s"
+    legacy-migrate-failed: "Failed to migrate home %s (player %s): %s"
+    legacy-migrated: "Migrated %d home(s) from homes.yml to SQLite."
+    legacy-rename-failed: "Could not rename homes.yml to homes.yml.migrated; deleting instead."
+    db-task-failed: "Unhandled error in an EasyTP database task"
+  config:
+    unknown-dimension: "Unknown dimension '%s' in dimensions.%s (accepted: OVERWORLD, NETHER, THE_END)"
+    unknown-unsafe-block: "Unknown block in rtp.unsafe-blocks: %s"
+    invalid-biome-key: "Invalid biome key in rtp.biome-blacklist: %s"
+    lang-read-failed: "Could not read default language file %s: %s"
+  teleport:
+    failed: "Teleport of %s to %s failed: %s"
+    particle-unsupported: "Particle %s is not supported in this server version: %s"
+    report-failed: "Could not write the RTP performance report: %s"
+    structure-arrived: "[RTP Structure] %s -> %s at [%d, %d, %d] (%.1f blocks from player, safe spot %.1f blocks from structure)"
+  rtp:
+    chunk-load-failed: "%s: async chunk load failed: %s"
+  debug:
+    cooldown: "%s blocked on '%s': %ds of %ds remaining"
+    dimension-denied: "%s denied '%s' in %s (allowed: %s)"
+    cross-dimension-denied: "%s blocked a cross-dimension teleport %s -> %s"
+    teleport-no-delay: "%s -> %s via '%s' with no delay"
+    teleport-countdown: "%s -> %s via '%s', countdown %ds"
+    teleport-left: "%s left before the countdown could start"
+    teleport-arrived: "%s arrived at %s"
+    teleport-cancelled-move: "%s cancelled the pending teleport by moving"
+    teleport-cancelled-damage: "%s cancelled the pending teleport by taking damage"
+    teleport-offline: "%s went offline during the countdown; teleport aborted"
+    storage-flushed: "flushed %d spatial memory cell(s) in one transaction (now pending %d)"
+    hot-pool-served: "%s served from the hot pool at %s"
+    cold-pool-served: "%s serving from the cold pool %s[%d, %d]"
+    cold-pool-stale: "%s: pooled location %s[%d, %d] no longer validates; generating a fresh one"
+    queueing: "%s: pools are empty; queueing for a fresh location"
+    queue-full: "%s: RTP queue is full (max %d); failing the request"
+    queued: "%s: queued (waiting=%d, timeout=%ds, max queued=%d)"
+    wait-timeout: "%s: timed out after %ds waiting for a pooled location"
+    region-skip-revalidate: "skipping hot-pool revalidation of %s: region not owned by this thread"
+    region-skip-scan: "refusing synchronous column scan at %s[%d, %d]: region not owned by this thread"
+    rejected-candidate: "rejected %s[%d, %d] as %s"
+    hot-pool-fulfilled: "fulfilled waiting player %s from the hot pool"
+    chunk-requested: "%s: requesting %s[%d, %d] (in-flight %d/%d)"
+    chunk-request-failed: "%s: %s[%d, %d] could not even be requested: %s"
+    chunk-slow: "%s: %s[%d, %d] took %dms"

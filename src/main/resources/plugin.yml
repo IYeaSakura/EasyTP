@@ -1,90 +1,90 @@
 name: EasyTP
 version: '${project.version}'
 main: net.sakurain.mc.easytp.EasyTPPlugin
-# The API version is the OLDEST Minecraft version this plugin supports, not the newest one it is
-# tested on. 1.20 is what 1.20.1 reports, and newer servers accept it. Declaring 26.x here would
-# make every 1.20.1-1.21.11 server refuse to load the plugin with "Unsupported API version".
+# api-version 指的是本插件支持的**最旧**版本，而不是测试过的最新版本。
+# 1.20 就是 1.20.1 报告的版本号，更新的服务端也接受它。若在这里写 26.x，
+# 所有 1.20.1–1.21.11 的服务端都会以 "Unsupported API version" 拒绝加载。
 api-version: '1.20'
-description: Lightweight random teleport and TPA plugin for PaperMC, Purpur and Folia 1.20.1 - 1.21.11 and 26.1.2 - 26.3
+description: 轻量级随机传送与 TPA 插件，支持 PaperMC、Purpur 与 Folia 1.20.1 - 1.21.11 及 26.1.2 - 26.3
 author: SakurainMC
-# EasyTP only uses the schedulers Paper and Folia share (global region, region, async, entity),
-# never the legacy BukkitScheduler, so one JAR runs on Paper, Purpur and Folia.
+# EasyTP 只使用 Paper 与 Folia 共有的调度器（global region、region、async、entity），
+# 从不使用旧的 BukkitScheduler，因此同一个 JAR 可在 Paper、Purpur 与 Folia 上运行。
 folia-supported: true
 
 commands:
   rtp:
-    description: Teleport to a random safe location
+    description: 传送到随机安全位置
     usage: /rtp
     permission: easytp.command.rtp
   tpa:
-    description: Request to teleport to another player
+    description: 请求传送到其他玩家身边
     usage: /tpa <player>
     permission: easytp.command.tpa
   tphere:
-    description: Request another player to teleport to you
+    description: 请求其他玩家传送到你身边
     usage: /tphere <player>
     permission: easytp.command.tphere
   tpaccept:
-    description: Accept a pending teleport request
+    description: 接受待处理的传送请求
     usage: /tpaccept
     permission: easytp.command.tpaccept
   tpdeny:
-    description: Deny a pending teleport request
+    description: 拒绝待处理的传送请求
     usage: /tpdeny
     permission: easytp.command.tpdeny
     aliases: [tpdecline]
   sethome:
-    description: Set a home location
+    description: 设置家
     usage: /sethome [name]
     permission: easytp.command.sethome
   home:
-    description: Teleport to a home
+    description: 传送到家
     usage: /home [name]
     permission: easytp.command.home
   delhome:
-    description: Delete a home
+    description: 删除家
     usage: /delhome [name]
     permission: easytp.command.delhome
   homelist:
-    description: List your homes
+    description: 列出你的家
     usage: /homelist
     permission: easytp.command.homelist
   easytp:
-    description: EasyTP administration
+    description: EasyTP 管理命令
     usage: /easytp reload
     permission: easytp.admin.reload
 
 permissions:
   easytp.command.rtp:
-    description: Use /rtp
+    description: 使用 /rtp
     default: true
   easytp.command.tpa:
-    description: Use /tpa
+    description: 使用 /tpa
     default: true
   easytp.command.tphere:
-    description: Use /tphere
+    description: 使用 /tphere
     default: true
   easytp.command.tpaccept:
-    description: Use /tpaccept
+    description: 使用 /tpaccept
     default: true
   easytp.command.tpdeny:
-    description: Use /tpdeny
+    description: 使用 /tpdeny
     default: true
   easytp.command.sethome:
-    description: Use /sethome
+    description: 使用 /sethome
     default: true
   easytp.command.home:
-    description: Use /home
+    description: 使用 /home
     default: true
   easytp.command.delhome:
-    description: Use /delhome
+    description: 使用 /delhome
     default: true
   easytp.command.homelist:
-    description: Use /homelist
+    description: 使用 /homelist
     default: true
   easytp.admin.bypass-cooldown:
-    description: Bypass teleport cooldowns
+    description: 跳过传送冷却
     default: op
   easytp.admin.reload:
-    description: Reload the EasyTP configuration
+    description: 重载 EasyTP 配置
     default: op

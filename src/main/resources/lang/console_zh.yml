@@ -1,0 +1,78 @@
+# 控制台日志模板（简体中文）。
+#
+# 本文件内置在插件 JAR 中，由 config.yml 的 `language` 选择，不会复制到 plugins/EasyTP/：
+# 与玩家消息不同，控制台文本属于开发者界面，服主一般不需要改写它。
+# 占位符遵循 java.util.Formatter 规则（%s、%d、%.1f）。
+#
+# 形如 `key=value` 的记录行——[RTP-PERF]、周期性的 [DEBUG][rtp] 汇总——不在此文件中：
+# 它们有意保持英文，以便 grep 和贴进 issue。
+console:
+  lifecycle:
+    enabled: "EasyTP 已启用（服务端：%s %s）"
+    disabled: "EasyTP 已停用。"
+    command-class-disabled: "命令组 '%s' 已禁用，不注册：%s"
+    reload-ok: "EasyTP 配置已重载。"
+    reload-restart-required: "EasyTP 配置已重载；以下设置需要重启服务器才能生效：%s"
+    reload-aborted: "config.yml 解析失败，已中止重载：%s"
+    db-not-drained: "数据库队列在 5 秒内未能排空，最后几次写入可能已经丢失。"
+  storage:
+    save-failed: "无法保存家：%s"
+    load-failed: "无法读取家：%s"
+    delete-failed: "无法删除家：%s"
+    refresh-names-failed: "无法刷新家名称缓存：%s"
+    load-many-failed: "无法读取家列表：%s"
+    relocate-failed: "无法更新家的坐标：%s"
+    rename-failed: "无法重命名家：%s"
+    flush-failed: "RTP 存储刷写出现意外失败：%s"
+    flush-spiral-failed: "无法刷写螺旋索引 %s：%s"
+    flush-cells-failed: "无法刷写 %d 个 RTP 空间记忆格子：%s"
+    db-driver-missing: "未找到 SQLite JDBC 驱动：%s"
+    db-open-failed: "无法连接 SQLite 数据库：%s"
+    db-close-failed: "关闭数据库时出错：%s"
+    wal-refused: "SQLite 仍使用 journal_mode=%s 而不是 WAL；读家的操作会排在写入之后。"
+    integrity-ok: "SQLite 完整性检查通过（%s）。"
+    integrity-failed: "SQLite 完整性检查失败（%s）：%s —— 请备份该文件，并考虑用 VACUUM INTO 生成新副本。"
+    integrity-error: "无法执行 SQLite 完整性检查：%s"
+    legacy-invalid-uuid: "跳过 homes.yml 中无效的 UUID：%s"
+    legacy-migrate-failed: "迁移家 %s（玩家 %s）失败：%s"
+    legacy-migrated: "已将 %d 个家从 homes.yml 迁移到 SQLite。"
+    legacy-rename-failed: "无法把 homes.yml 重命名为 homes.yml.migrated，改为直接删除。"
+    db-task-failed: "EasyTP 数据库任务出现未处理的错误"
+  config:
+    unknown-dimension: "'%s' 在 dimensions.%s 中无法识别（可用：OVERWORLD、NETHER、THE_END）"
+    unknown-unsafe-block: "rtp.unsafe-blocks 中存在无法识别的方块：%s"
+    invalid-biome-key: "rtp.biome-blacklist 中存在无效的生物群系键：%s"
+    lang-read-failed: "无法读取内置语言文件 %s：%s"
+  teleport:
+    failed: "玩家 %s 传送到 %s 失败：%s"
+    particle-unsupported: "当前服务端版本不支持粒子 %s：%s"
+    report-failed: "无法写入 RTP 性能日志：%s"
+    structure-arrived: "[RTP Structure] %s -> %s 位于 [%d, %d, %d]（距玩家 %.1f 格，安全点距结构 %.1f 格）"
+  rtp:
+    chunk-load-failed: "%s：异步区块加载失败：%s"
+  debug:
+    cooldown: "%s 被 '%s' 的冷却拦截：剩余 %d 秒（共 %d 秒）"
+    dimension-denied: "%s 使用 '%s' 被拒绝（所在维度 %s，允许：%s）"
+    cross-dimension-denied: "%s 的跨维度传送被阻止：%s -> %s"
+    teleport-no-delay: "%s -> %s，命令 '%s'，无倒计时"
+    teleport-countdown: "%s -> %s，命令 '%s'，倒计时 %d 秒"
+    teleport-left: "%s 在倒计时开始前离开了服务器"
+    teleport-arrived: "%s 已抵达 %s"
+    teleport-cancelled-move: "%s 因移动取消了待执行的传送"
+    teleport-cancelled-damage: "%s 因受伤取消了待执行的传送"
+    teleport-offline: "%s 在倒计时期间离线，传送已中止"
+    storage-flushed: "已在一次事务中刷写 %d 个空间记忆格子（当前待刷写 %d 个）"
+    hot-pool-served: "%s 由热池提供，位置 %s"
+    cold-pool-served: "%s 由冷池提供，位置 %s[%d, %d]"
+    cold-pool-stale: "%s：池中位置 %s[%d, %d] 已失效，改为重新生成"
+    queueing: "%s：池中暂无可用位置，转入队列等待"
+    queue-full: "%s：RTP 队列已满（上限 %d），请求失败"
+    queued: "%s：已入队（等待中的玩家 %d 人，超时 %d 秒，队列上限 %d 人）"
+    wait-timeout: "%s：等待池中位置超过 %d 秒，已超时"
+    region-skip-revalidate: "跳过对 %s 的热池复检：该区域不属于当前线程"
+    region-skip-scan: "拒绝在 %s[%d, %d] 同步扫描纵列：该区域不属于当前线程"
+    rejected-candidate: "已拒绝候选点 %s[%d, %d]，原因 %s"
+    hot-pool-fulfilled: "已用热池满足等待中的玩家 %s"
+    chunk-requested: "%s：正在请求区块 %s[%d, %d]（在途 %d/%d）"
+    chunk-request-failed: "%s：区块 %s[%d, %d] 的加载请求未能提交：%s"
+    chunk-slow: "%s：区块 %s[%d, %d] 耗时 %dms"

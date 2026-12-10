@@ -1,6 +1,7 @@
 package net.sakurain.mc.easytp.rtp;
 
 import com.sun.management.OperatingSystemMXBean;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.jetbrains.annotations.NotNull;
@@ -115,7 +116,7 @@ public final class RtpPerformanceReport {
             logger.info(buildLine(result, delivery));
         } catch (RuntimeException e) {
             // A performance line is diagnostic only; never let it fail the teleport that triggered it.
-            logger.warning("Could not write the RTP performance report: " + e);
+            ConsoleLog.warn("teleport.report-failed", e);
         }
     }
 

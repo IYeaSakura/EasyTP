@@ -58,7 +58,7 @@ public final class DbExecutor {
                 task.run();
             } catch (RuntimeException e) {
                 // The caller already reports user-visible failures; this is the last-resort guard.
-                logger.log(java.util.logging.Level.SEVERE, "Unhandled error in EasyTP database task", e);
+                logger.log(java.util.logging.Level.SEVERE, ConsoleLog.format("storage.db-task-failed"), e);
             }
         });
     }

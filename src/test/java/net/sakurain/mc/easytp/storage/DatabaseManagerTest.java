@@ -1,5 +1,6 @@
 package net.sakurain.mc.easytp.storage;
 
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,9 @@ class DatabaseManagerTest {
 
     @BeforeEach
     void setUp(@TempDir Path directory) {
+        // The storage layer reports through ConsoleLog now; without this the lines would render as
+        // their template keys and every missing-key guard would fire.
+        ConsoleLog.load(DatabaseManagerTest.class.getClassLoader(), LOGGER, "en");
         databaseFile = directory.resolve("data.db").toFile();
         databaseManager = new DatabaseManager(databaseFile, LOGGER);
         databaseManager.initialize();

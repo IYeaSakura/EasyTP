@@ -12,6 +12,7 @@ import net.sakurain.mc.easytp.rtp.RtpPerformanceReport;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
 import net.sakurain.mc.easytp.storage.HomeData;
 import net.sakurain.mc.easytp.storage.HomeRepository;
+import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
@@ -159,7 +160,7 @@ public class TeleportManager {
             try {
                 outcome = homeRepository.saveWithinLimit(uuid, name, data, maxHomes);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not save home: " + e.getMessage());
+                ConsoleLog.severe("storage.save-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -188,7 +189,7 @@ public class TeleportManager {
             try {
                 home = homeRepository.find(uuid, name);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not load home: " + e.getMessage());
+                ConsoleLog.severe("storage.load-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -240,7 +241,7 @@ public class TeleportManager {
                 // The row count replaces the existence lookup: one statement instead of two.
                 removed = homeRepository.delete(uuid, name);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not delete home: " + e.getMessage());
+                ConsoleLog.severe("storage.delete-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -282,7 +283,7 @@ public class TeleportManager {
             try {
                 homeNameCache.put(uuid, nameList(homeRepository.findByPlayer(uuid)));
             } catch (Exception e) {
-                plugin.getLogger().warning("Could not refresh home names: " + e.getMessage());
+                ConsoleLog.warn("storage.refresh-names-failed", e.getMessage());
             }
         });
     }
@@ -327,7 +328,7 @@ public class TeleportManager {
             try {
                 home = homeRepository.find(uuid, name);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not load home: " + e.getMessage());
+                ConsoleLog.severe("storage.load-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -353,7 +354,7 @@ public class TeleportManager {
             try {
                 homes = homeRepository.findByPlayer(uuid);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not load homes: " + e.getMessage());
+                ConsoleLog.severe("storage.load-many-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -392,7 +393,7 @@ public class TeleportManager {
                 updated = databaseManager.withConnection(connection ->
                         homeRepository.updateLocation(connection, uuid, name, worldName, x, y, z, yaw, pitch));
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not update home location: " + e.getMessage());
+                ConsoleLog.severe("storage.relocate-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -422,7 +423,7 @@ public class TeleportManager {
             try {
                 outcome = performRename(uuid, oldName, newName);
             } catch (Exception e) {
-                plugin.getLogger().severe("Could not rename home: " + e.getMessage());
+                ConsoleLog.severe("storage.rename-failed", e.getMessage());
                 runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
@@ -493,7 +494,7 @@ public class TeleportManager {
         Long last = cooldowns.get(cooldownKey(player.getUniqueId(), commandKey));
         if (last != null && now - last < cooldownSeconds * 1000L) {
             long remaining = (cooldownSeconds * 1000L - (now - last)) / 1000L + 1;
-            DebugLog.log("cooldown", "%s blocked on '%s': %ds of %ds remaining",
+            DebugLog.log("cooldown", "debug.cooldown",
                     player.getName(), commandKey, remaining, cooldownSeconds);
             MessageUtil.send(player, "cooldown-active", (int) remaining);
             return false;
@@ -593,8 +594,7 @@ public class TeleportManager {
     /** Reports a bad whitelist entry once per config load rather than once per command use. */
     private void warnUnknownDimension(@NotNull String commandKey, @NotNull String raw) {
         if (warnedDimensions.add(commandKey + '\u0000' + raw)) {
-            plugin.getLogger().warning("Unknown dimension '" + raw + "' in dimensions." + commandKey
-                    + " (accepted: OVERWORLD, NETHER, THE_END)");
+            ConsoleLog.warn("config.unknown-dimension", raw, commandKey);
         }
     }
 
@@ -614,7 +614,7 @@ public class TeleportManager {
         if (allowed.isEmpty() || allowed.contains(current)) {
             return true;
         }
-        DebugLog.log("dimension", "%s denied '%s' in %s (allowed: %s)",
+        DebugLog.log("dimension", "debug.dimension-denied",
                 player.getName(), commandKey, current, allowed);
         MessageUtil.send(player, "dimension-not-allowed",
                 Placeholder.component("dimension", MessageUtil.dimensionName(current)));
@@ -637,7 +637,7 @@ public class TeleportManager {
         if (from == null || to == null || from.getUID().equals(to.getUID())) {
             return true;
         }
-        DebugLog.log("dimension", "%s blocked a cross-dimension teleport %s -> %s",
+        DebugLog.log("dimension", "debug.cross-dimension-denied",
                 recipient.getName(), from.getEnvironment(), to.getEnvironment());
         MessageUtil.send(recipient, "cross-dimension-denied",
                 Placeholder.component("from", MessageUtil.dimensionName(from.getEnvironment())),
@@ -758,8 +758,9 @@ public class TeleportManager {
 
             double distanceToPlayer = origin.distance(targetStructure);
             double distanceToSafe = targetStructure.distance(safe);
-            plugin.getLogger().info(String.format("[RTP Structure] %s -> %s at [%d, %d, %d] (%.1f blocks from player, safe spot %.1f blocks from structure)",
-                    player.getName(), structureKey, targetStructure.getBlockX(), targetStructure.getBlockY(), targetStructure.getBlockZ(), distanceToPlayer, distanceToSafe));
+            ConsoleLog.info("teleport.structure-arrived", player.getName(), structureKey,
+                    targetStructure.getBlockX(), targetStructure.getBlockY(), targetStructure.getBlockZ(),
+                    distanceToPlayer, distanceToSafe);
 
             startDelayedTeleport(player, safe, "rtp", () -> {
                 setCooldown(player, "rtp");
@@ -973,13 +974,13 @@ public class TeleportManager {
         cancelPendingTeleport(player, false);
         int delaySeconds = readCommandDelay(commandKey);
         if (delaySeconds <= 0) {
-            DebugLog.log("teleport", "%s -> %s via '%s' with no delay", player.getName(),
+            DebugLog.log("teleport", "debug.teleport-no-delay", player.getName(),
                     describe(destination), commandKey);
             beginTeleport(player, destination, onComplete, report);
             return;
         }
 
-        DebugLog.log("teleport", "%s -> %s via '%s', countdown %ds", player.getName(),
+        DebugLog.log("teleport", "debug.teleport-countdown", player.getName(),
                 describe(destination), commandKey, delaySeconds);
         MessageUtil.send(player, "teleport-countdown", delaySeconds);
         Location origin = player.getLocation().clone();
@@ -991,7 +992,7 @@ public class TeleportManager {
         ScheduledTask scheduled = player.getScheduler().runAtFixedRate(plugin,
                 task::tick, task::abandon, 20L, 20L);
         if (scheduled == null) {
-            DebugLog.log("teleport", "%s left before the countdown could start", player.getName());
+            DebugLog.log("teleport", "debug.teleport-left", player.getName());
             if (report != null) {
                 report.finish("cancelled", null);
             }
@@ -1014,8 +1015,7 @@ public class TeleportManager {
         player.teleportAsync(destination)
                 .thenRun(() -> runOnArrival(player, destination, onComplete))
                 .exceptionally(throwable -> {
-                    plugin.getLogger().warning("Teleport of " + player.getName() + " to "
-                            + describe(destination) + " failed: " + throwable.getMessage());
+                    ConsoleLog.warn("teleport.failed", player.getName(), describe(destination), throwable.getMessage());
                     if (report != null) {
                         report.finish("failed", null);
                     }
@@ -1037,7 +1037,7 @@ public class TeleportManager {
             playTeleportSound(destination);
         });
         player.getScheduler().run(plugin, scheduled -> {
-            DebugLog.log("teleport", "%s arrived at %s", player.getName(), describe(destination));
+            DebugLog.log("teleport", "debug.teleport-arrived", player.getName(), describe(destination));
             if (onComplete != null) {
                 onComplete.run();
             }
@@ -1105,7 +1105,7 @@ public class TeleportManager {
         try {
             world.spawnParticle(particle, location, count, offsetX, offsetY, offsetZ, extra);
         } catch (IllegalArgumentException e) {
-            plugin.getLogger().warning("Particle " + particle.name() + " is not supported in this server version: " + e.getMessage());
+            ConsoleLog.warn("teleport.particle-unsupported", particle.name(), e.getMessage());
         }
     }
 
@@ -1143,7 +1143,7 @@ public class TeleportManager {
         finishReport(pt, "cancelled");
         spawnCancelParticles(player);
         if (sendMessage) {
-            DebugLog.log("teleport", "%s cancelled the pending teleport by moving", player.getName());
+            DebugLog.log("teleport", "debug.teleport-cancelled-move", player.getName());
             MessageUtil.send(player, "teleport-cancelled-move");
         }
     }
@@ -1156,7 +1156,7 @@ public class TeleportManager {
         pt.task().cancel();
         finishReport(pt, "cancelled");
         spawnCancelParticles(player);
-        DebugLog.log("teleport", "%s cancelled the pending teleport by taking damage", player.getName());
+        DebugLog.log("teleport", "debug.teleport-cancelled-damage", player.getName());
         MessageUtil.send(player, "teleport-cancelled-damage");
     }
 
@@ -1237,7 +1237,7 @@ public class TeleportManager {
             if (pending != null) {
                 finishReport(pending, "cancelled");
             }
-            DebugLog.log("teleport", "%s went offline during the countdown; teleport aborted", player.getName());
+            DebugLog.log("teleport", "debug.teleport-offline", player.getName());
         }
     }
 
