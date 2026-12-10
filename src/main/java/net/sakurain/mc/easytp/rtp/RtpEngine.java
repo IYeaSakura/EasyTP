@@ -536,10 +536,14 @@ public class RtpEngine {
                     // includeBiome=true is required for biome checks.
                     ChunkSnapshot snapshot = chunk.getChunkSnapshot(true, true, false);
                     Location safe = evaluateSnapshot(world, snapshot, candidate.x(), candidate.z());
+                    // Read the chunk's loaded state here, on the thread that owns it. On Folia the
+                    // global region does not own this chunk, so touching the Chunk from the
+                    // runGlobal callback below would be a cross-region access.
+                    boolean chunkLoaded = chunk.isLoaded();
                     scheduler.runGlobal(() -> {
                         if (safe != null) {
                             spatialMemory.markSafe(world, candidate.x(), candidate.z());
-                            pool.addValidated(new RtpLocation(world.getName(), safe.getX(), safe.getY(), safe.getZ()), chunk.isLoaded());
+                            pool.addValidated(new RtpLocation(world.getName(), safe.getX(), safe.getY(), safe.getZ()), chunkLoaded);
                             statValidated.increment();
                             fulfillWaitingPlayer(pool, world);
                         } else {

@@ -23,6 +23,15 @@ if (-not (Get-ChildItem $srv -Filter 'paper-*.jar' -ErrorAction SilentlyContinue
     throw "no paper-*.jar found in $srv"
 }
 
+# Resolve the plugin jar by pattern: hard-coding the project version made this script break on
+# every release bump. The newest target/easytp-*.jar is the one the harness compiles against.
+$pluginJar = Get-ChildItem (Join-Path $repo 'target') -Filter 'easytp-*.jar' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $pluginJar) {
+    throw "no target\easytp-*.jar found; run 'mvn clean package' first"
+}
+Write-Host "--- using plugin jar: $($pluginJar.Name) ---"
+
 Write-Host '--- exporting compile classpath ---'
 $cpFile = Join-Path $repo 'target\bench-cp.txt'
 Remove-Item $cpFile -Force -ErrorAction SilentlyContinue
@@ -41,7 +50,7 @@ try {
 if (-not (Test-Path $cpFile)) {
     throw "could not resolve the compile classpath; run 'mvn dependency:build-classpath' manually to see why"
 }
-$cp = (Get-Content $cpFile -Raw).Trim() + ';' + (Join-Path $repo 'target\easytp-1.1.0.jar')
+$cp = (Get-Content $cpFile -Raw).Trim() + ';' + $pluginJar.FullName
 
 Write-Host '--- compiling ---'
 $build = Join-Path $PSScriptRoot 'build'
@@ -60,8 +69,8 @@ if ($LASTEXITCODE -ne 0) { throw "jar failed with $LASTEXITCODE" }
 Write-Host '--- deploying ---'
 New-Item -ItemType Directory -Force -Path (Join-Path $srv 'plugins') | Out-Null
 Copy-Item $jar (Join-Path $srv 'plugins') -Force
-Copy-Item (Join-Path $repo 'target\easytp-1.1.0.jar') `
-          (Join-Path $srv 'plugins\EasyTP-1.1.0.jar') -Force
+Copy-Item $pluginJar.FullName `
+          (Join-Path $srv 'plugins\EasyTP.jar') -Force
 
 Write-Host '--- clearing previous results and plugin state ---'
 Remove-Item (Join-Path $srv 'bench-out') -Recurse -Force -ErrorAction SilentlyContinue

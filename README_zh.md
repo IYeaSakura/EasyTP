@@ -126,7 +126,7 @@
 | **PaperMC 1.20.1 – 1.21.11** | 支持 | 以 1.20.1 API 编译并产出 Java 17 字节码，因此同一个 JAR 可在该区间的所有版本上加载（也能运行在 1.21.x 所需的 Java 21 上）。 |
 | **PaperMC 26.1.2 – 26.3** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.3 上全部仍然存在。 |
 | **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.3** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
-| **Folia** | 支持 | 已声明 `folia-supported: true`，且只使用 Paper 与 Folia 共有的区域感知调度器。见下方 [Folia 支持](#folia-支持)。 |
+| **Folia** | 支持 | 已声明 `folia-supported: true`，且只使用 Paper 与 Folia 共有的区域感知调度器。已在 Folia 26.3（build 30）上验证。见下方 [Folia 支持](#folia-支持)。 |
 
 ### 跨版本支持
 
@@ -150,6 +150,8 @@
 | Paper 1.21.11 | 132 | 同上，且同一个 JAR 能通过 Paper 的插件重映射器加载 |
 | Paper 26.2 | 135 | 同上，运行于 Adventure 5 运行时 |
 | Paper 26.3 | 273 | 同上，运行于 Adventure 5 运行时，并额外验证了性能报告的采样与输出 |
+| Purpur 26.3 | 2662 | 与 Paper 26.3 相同的检查（Purpur 是 Paper 的直接替换品） |
+| Folia 26.3 | 30 | 以 `folia-supported: true` 加载、启用、重载并通过全部 API 探针；TPS/MSPT 显示 `n/a`，因为 Folia 未提供 Paper 的 tick 时间 API |
 
 ---
 
@@ -208,7 +210,7 @@ cd EasyTP
 mvn clean package
 
 # 2. 将产物复制到服务器 plugins 目录
-cp target/easytp-1.1.0.jar /path/to/server/plugins/
+cp target/easytp-1.2.0.jar /path/to/server/plugins/
 
 # 3. 启动或重启 Paper 服务器
 ```
@@ -271,7 +273,7 @@ cd EasyTP
 mvn clean package
 ```
 
-构建产物位于 `target/easytp-1.1.0.jar`。
+构建产物位于 `target/easytp-1.2.0.jar`。
 
 ### 构建阶段
 
@@ -284,7 +286,7 @@ mvn clean package
 
 ### 部署
 
-1. 将 `target/easytp-1.1.0.jar` 复制到 Paper 服务器的 `plugins/` 目录。
+1. 将 `target/easytp-1.2.0.jar` 复制到 Paper 服务器的 `plugins/` 目录。
 2. 启动或重启服务器。
 3. 编辑 `plugins/EasyTP/config.yml` 以自定义消息、RTP 范围和冷却时间。
 
@@ -458,6 +460,10 @@ Paper 与 Folia **共有**的四个调度器：
 
 在 Paper 上它们分别落在主线程与异步池，因此**同一套代码路径同时服务两个平台**。没有单独的 Folia
 构建产物，也没有运行时的平台判断。
+
+已在 Folia 26.3（build 30）上验证：插件能加载、启用、重载，并通过全部 API 探针。区块只在拥有它的
+线程上读取——校验快照在区块自身线程生成，结果再通过全局区域发布。Folia 不提供 TPS 与平均 tick
+耗时，因此性能报告在那里显示 `tps=n/a mspt=n/a`。
 
 ### 区域边界规则
 

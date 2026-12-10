@@ -131,7 +131,7 @@ GUI, even though you can still browse the list.
 | **PaperMC 1.20.1 – 1.21.11** | Supported | Compiled against the 1.20.1 API and shipped as Java 17 bytecode, so the same JAR loads on every release in this range (and on the Java 21 runtime required by 1.21.x). |
 | **PaperMC 26.1.2 – 26.3** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.3. |
 | **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.3** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
-| **Folia** | Supported | Declares `folia-supported: true` and uses only the region-aware schedulers that Paper and Folia share. See [Folia Support](#folia-support). |
+| **Folia** | Supported | Declares `folia-supported: true` and uses only the region-aware schedulers that Paper and Folia share. Verified on Folia 26.3 (build 30). See [Folia Support](#folia-support). |
 
 ### Cross-version support
 
@@ -158,6 +158,8 @@ The sources are additionally verified to compile against `1.21.11`, `26.1.2` and
 | Paper 1.21.11 | 132 | Same checks, plus the same JAR loads through Paper's plugin remapper |
 | Paper 26.2 | 135 | Same checks against the Adventure 5 runtime |
 | Paper 26.3 | 273 | Same checks against the Adventure 5 runtime, plus the performance-report sampler |
+| Purpur 26.3 | 2662 | Same checks as Paper 26.3 (Purpur is a Paper drop-in) |
+| Folia 26.3 | 30 | Loads with `folia-supported: true`, enables, reloads and passes the API probes; TPS/MSPT report `n/a` there because Paper's tick-time API is unavailable on Folia |
 
 ---
 
@@ -217,7 +219,7 @@ cd EasyTP
 mvn clean package
 
 # 2. Copy the artifact to the server plugins directory
-cp target/easytp-1.1.0.jar /path/to/server/plugins/
+cp target/easytp-1.2.0.jar /path/to/server/plugins/
 
 # 3. Start or restart the Paper server
 ```
@@ -282,7 +284,7 @@ cd EasyTP
 mvn clean package
 ```
 
-The build produces `target/easytp-1.1.0.jar`.
+The build produces `target/easytp-1.2.0.jar`.
 
 ### Build Stages
 
@@ -295,7 +297,7 @@ There is no test stage: the project currently ships no automated tests.
 
 ### Deployment
 
-1. Copy `target/easytp-1.1.0.jar` into the Paper server's `plugins/` directory.
+1. Copy `target/easytp-1.2.0.jar` into the Paper server's `plugins/` directory.
 2. Start or restart the server.
 3. Edit `plugins/EasyTP/config.yml` to customize messages, RTP ranges, and cooldowns.
 
@@ -475,6 +477,11 @@ schedulers that Paper and Folia share:
 
 On Paper these land on the main thread and the async pool, so a single code path serves both
 platforms. There is no separate Folia build and no runtime platform check.
+
+Verified on Folia 26.3 (build 30): the plugin loads, enables, reloads and passes the API probes.
+Chunks are only inspected from the thread that owns them — validation snapshots are taken on the
+chunk's own thread and the resulting location is published from the global region. TPS and average
+tick time are not exposed by Folia, so the performance report prints `tps=n/a mspt=n/a` there.
 
 ### Region-boundary rules
 
