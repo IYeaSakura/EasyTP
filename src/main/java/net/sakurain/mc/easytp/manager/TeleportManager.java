@@ -97,6 +97,14 @@ public class TeleportManager {
      * Where players stood before their last teleport, and where they last died. Backs {@code /back}.
      */
     private final BackHistory backHistory = new BackHistory();
+    /**
+     * Players whose death spot should be offered as a clickable way back.
+     *
+     * <p>Armed when the player dies, consumed when they respawn. The offer is sent on respawn
+     * rather than on death: the death screen hides the chat, and a dead player cannot be
+     * teleported, so a button sent at the moment of death would be either invisible or broken.</p>
+     */
+    private final DeathReturnTracker deathReturnTracker = new DeathReturnTracker();
 
     public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
                            @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor) {
@@ -1260,6 +1268,37 @@ public class TeleportManager {
         }
         backHistory.recordDeath(player.getUniqueId(), new BackPoint(world.getName(),
                 location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch()));
+        // The player is about to respawn; that is when the way back to this spot is offered.
+        deathReturnTracker.arm(player.getUniqueId());
+    }
+
+    /**
+     * Offer the player a clickable way back to the spot they died at.
+     *
+     * <p>The message runs {@code /back} when clicked, so it inherits everything that command
+     * already does: the death spot wins over the teleport origin, and using it consumes it. A
+     * player without the {@code easytp.command.back} permission is not offered it, because the
+     * click would only produce a permission error.</p>
+     *
+     * <p>The offer is sent once per death: the flag armed in {@link #recordDeath} is consumed
+     * here, whether or not the message ends up being sent.</p>
+     *
+     * @param player the player who just respawned
+     */
+    public void offerDeathReturn(@NotNull Player player) {
+        if (!deathReturnTracker.consume(player.getUniqueId())) {
+            return;
+        }
+        if (!plugin.getConfig().getBoolean("death.clickable-return.enabled", true)) {
+            return;
+        }
+        if (!player.hasPermission("easytp.command.back")) {
+            return;
+        }
+        Component offer = MessageUtil.parse("death-return")
+                .clickEvent(ClickEvent.runCommand("/back"))
+                .hoverEvent(HoverEvent.showText(MessageUtil.parseNoPrefix("death-return-hover")));
+        player.sendMessage(offer);
     }
 
     /**
@@ -1269,6 +1308,7 @@ public class TeleportManager {
      */
     public void forgetBackHistory(@NotNull UUID uuid) {
         backHistory.clear(uuid);
+        deathReturnTracker.forget(uuid);
     }
 
     /**

@@ -62,6 +62,7 @@
 ### 返回
 - **/back**：回到上一次传送前所在的位置——随机传送、家、玩家互传都算。
 - **死亡点**：若在那之后死亡过，`/back` 会把你送到死亡的位置。
+- **点击返回**：重生后，聊天里会出现一条可点击的提示，点一下就回到死亡的位置。底层就是 `/back`，规则完全一致。默认开启，用 `death.clickable-return.enabled: false` 关闭。
 - **来回切换**：使用 `/back` 时会记录你当前所在的位置，因此再执行一次 `/back` 就能再回去——两个位置互换，与大多数服务器上的 `/back` 行为一致。
 - **仅存于内存**：返回点保存在内存中，重启即清空；死亡点在再次传送后即失效。
 - **允许跨维度**：默认允许，因为回程本来就可能跨维度；需要限制时用 `dimensions.back`。
@@ -377,6 +378,7 @@ mvn clean package
 | `rtp.structure.enabled` | `false` | 已废弃的结构传送，默认关闭 |
 | `home.max-homes` | `5` | 每位玩家的家数量上限。**全局值**：按权限分级（`easytp.max-homes.<n>`）尚未实现 |
 | `hub.default-name` | `main` | `/hub`、`/sethub`、`/delhub` 不带参数时使用的主城名 |
+| `death.clickable-return.enabled` | `true` | 重生后提供一条可点击的返回死亡点提示（底层执行 `/back`） |
 | `tpa.enabled` | `true` | TPA 请求总开关 |
 | `tpa.timeout` | `30` | 待处理请求的过期秒数 |
 | `teleport.show-title` | `true` | 屏幕标题倒计时 |
@@ -437,8 +439,9 @@ mvn clean package
 `/easytp reload` 无需重启服务器即可重新读取 `config.yml` 与语言文件。
 
 - **立即生效**：消息与 `language`；全部 `commands.<command>.cooldown` / `.delay`；`home.max-homes`；
-  `hub.default-name`；`commands.spawn.world`；`tpa.*`；`rtp.enabled`；`teleport.show-title`；
-  `effects.enabled`；以及 `rtp.spiral`、`rtp.spatial-memory`、`rtp.pool`、安全选项与结构传送各节。
+  `hub.default-name`；`commands.spawn.world`；`death.clickable-return.enabled`；`tpa.*`；
+  `rtp.enabled`；`teleport.show-title`；`effects.enabled`；以及 `rtp.spiral`、`rtp.spatial-memory`、
+  `rtp.pool`、安全选项与结构传送各节。
 - **需重启生效**：`commands.<class>.enable`（命令只在启动时注册一次）与 `database.file`
   （SQLite 连接已打开）。重载会检测到并明确告知。
 - **失败安全**：应用之前会先解析文件。若 `config.yml` 不是合法 YAML，重载会被中止、当前配置继续

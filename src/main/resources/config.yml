@@ -198,6 +198,16 @@ hub:
   # /hub、/sethub、/delhub 不带参数时使用的主城名
   default-name: "main"
 
+# 死亡返回设置
+death:
+  # 玩家死亡后，重生时聊天里会出现一条可点击的消息，点击即执行 /back 回到死亡位置。
+  #
+  # 依赖 /back：没有 easytp.command.back 权限的玩家不会收到这条消息。
+  # 消息在重生后发送，而不是死亡瞬间——死亡界面下聊天看不见，死着的玩家也无法被传送，
+  # 这时候点按钮既看不到也点不动。
+  clickable-return:
+    enabled: true
+
 # TPA 请求设置
 tpa:
   enabled: true

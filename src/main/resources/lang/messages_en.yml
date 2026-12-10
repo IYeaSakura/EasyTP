@@ -39,6 +39,8 @@ messages:
   back-returned: "<green>Returned to where you were before the last teleport."
   back-returned-death: "<green>Returned to where you died."
   back-world-unloaded: "<red>The world you were in is not loaded."
+  death-return: "<yellow><bold>[Death spot]</bold> <white>Click to return to where you died."
+  death-return-hover: "<gray>Click to run /back and go back to your death spot"
   rtp-searching: "<yellow>Searching for a safe location..."
   rtp-failed: "<red>Could not find a safe location. Please try again."
   rtp-success: "<green>Teleported randomly to <yellow><x> <y> <z></yellow>."

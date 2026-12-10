@@ -2,6 +2,7 @@ package net.sakurain.mc.easytp.listener;
 
 import net.sakurain.mc.easytp.manager.TeleportManager;
 import org.bukkit.Location;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -9,6 +10,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -67,6 +69,19 @@ public class PlayerListener implements Listener {
     @EventHandler
     public void onPlayerDeath(@NotNull PlayerDeathEvent event) {
         teleportManager.recordDeath(event.getPlayer(), event.getEntity().getLocation());
+    }
+
+    /**
+     * Offer the clickable way back to the death spot once the player is alive again.
+     *
+     * <p>Sent on respawn rather than on death: the death screen covers the chat, and a dead
+     * player cannot be teleported, so a button shown at the moment of death would either be
+     * invisible or would do nothing.</p>
+     */
+    @EventHandler
+    public void onPlayerRespawn(@NotNull PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        teleportManager.runOnPlayer(player, () -> teleportManager.offerDeathReturn(player));
     }
 
     @EventHandler

@@ -62,6 +62,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 ### Return Trip
 - **/back**: Return to where you stood before the last teleport — random teleport, home or TPA.
 - **Death Point**: If you died since then, `/back` takes you to the spot you died at instead.
+- **Clickable Return**: After respawning, a clickable line offers a way back to your death spot. It runs `/back` under the hood, so it obeys the same rules. Enabled by default — turn it off with `death.clickable-return.enabled: false`.
 - **Toggling**: Using `/back` records where you were standing, so a second `/back` brings you straight back — the two positions swap, the way `/back` behaves on most servers.
 - **In Memory Only**: The return points live in memory and are cleared when the server stops. A death point is forgotten as soon as you teleport again.
 - **Cross-Dimension**: Allowed by default, because a return trip may well end in another world. Restrict it with `dimensions.back`.
@@ -391,6 +392,7 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `rtp.structure.enabled` | `false` | Deprecated structure RTP. Off by default |
 | `home.max-homes` | `5` | Homes per player. **Global value** — per-permission limits (`easytp.max-homes.<n>`) are not implemented yet |
 | `hub.default-name` | `main` | Main city used by `/hub`, `/sethub` and `/delhub` when no name is given |
+| `death.clickable-return.enabled` | `true` | Offer a clickable way back to the death spot after respawning (runs `/back`) |
 | `tpa.enabled` | `true` | Master switch for TPA requests |
 | `tpa.timeout` | `30` | Seconds before a pending request expires |
 | `teleport.show-title` | `true` | On-screen title countdown |
@@ -453,9 +455,9 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 `/easytp reload` re-reads `config.yml` and the language files without restarting the server.
 
 - **Applied immediately**: messages and `language`; every `commands.<command>.cooldown` / `.delay`;
-  `home.max-homes`; `hub.default-name`; `commands.spawn.world`; `tpa.*`; `rtp.enabled`;
-  `teleport.show-title`; `effects.enabled`; and the `rtp.spiral`, `rtp.spatial-memory`, `rtp.pool`,
-  safety, and structure sections.
+  `home.max-homes`; `hub.default-name`; `commands.spawn.world`; `death.clickable-return.enabled`;
+  `tpa.*`; `rtp.enabled`; `teleport.show-title`; `effects.enabled`; and the `rtp.spiral`,
+  `rtp.spatial-memory`, `rtp.pool`, safety, and structure sections.
 - **Needs a restart**: `commands.<class>.enable` (commands are registered once during startup) and
   `database.file` (the SQLite connection is already open). The reload detects these and tells you.
 - **Fails safe**: the file is parsed before anything is applied. If `config.yml` is not valid YAML

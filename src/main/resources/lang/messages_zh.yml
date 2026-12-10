@@ -38,6 +38,8 @@ messages:
   back-returned: "<green>已返回上一次传送前的位置。"
   back-returned-death: "<green>已返回你死亡的位置。"
   back-world-unloaded: "<red>你之前所在的世界当前未加载。"
+  death-return: "<yellow><bold>[死亡点]</bold> <white>点击返回你死亡的位置。"
+  death-return-hover: "<gray>点击执行 /back，回到你死亡的位置"
   rtp-searching: "<yellow>正在寻找安全位置..."
   rtp-failed: "<red>无法找到安全位置，请重试。"
   rtp-success: "<green>已随机传送至 <yellow><x> <y> <z></yellow>。"
