@@ -179,6 +179,7 @@ public class EasyTPPlugin extends JavaPlugin {
                 setTabCompleter("delhome", new HomeTabCompleter(teleportManager));
                 setExecutor("homelist", new HomeListCommand(teleportManager, guiListener));
             }
+            case BACK -> setExecutor("back", new BackCommand(teleportManager));
         }
     }
 

@@ -49,6 +49,13 @@
 - **多个家**：可配置每位玩家最多可设置的家数量。
 - **持久化存储**：家存储在内置 SQLite 数据库（`plugins/EasyTP/data.db`）中。首次启动会导入已有的 `homes.yml` 并重命名为 `homes.yml.migrated`。
 
+### 返回
+- **/back**：回到上一次传送前所在的位置——随机传送、家、玩家互传都算。
+- **死亡点**：若在那之后死亡过，`/back` 会把你送到死亡的位置。
+- **来回切换**：使用 `/back` 时会记录你当前所在的位置，因此再执行一次 `/back` 就能再回去——两个位置互换，与大多数服务器上的 `/back` 行为一致。
+- **仅存于内存**：返回点保存在内存中，重启即清空；死亡点在再次传送后即失效。
+- **允许跨维度**：默认允许，因为回程本来就可能跨维度；需要限制时用 `dimensions.back`。
+
 ### 延迟传送
 - **倒计时计时器**：传送完成前可配置延迟。
 - **标题倒计时**：可选屏幕标题显示剩余秒数。
@@ -66,6 +73,7 @@
   | RTP | `commands.rtp.enable` | `/rtp` |
   | 玩家传送 | `commands.player-teleport.enable` | `/tpa`、`/tphere`、`/tpaccept`、`/tpdeny` |
   | 家 | `commands.home.enable` | `/home`、`/sethome`、`/homelist`、`/delhome` |
+  | 返回 | `commands.back.enable` | `/back` |
 
   关闭某一类会**注销**该类命令，玩家无法看到或执行。修改开关需要重启服务器。
 - **管理员绕过**：`easytp.admin.bypass-cooldown` 允许管理员跳过冷却。
@@ -325,9 +333,9 @@ mvn clean package
 |--------|--------|------|
 | `language` | `zh` | 消息与控制台日志的语言 |
 | `database.file` | `data.db` | SQLite 文件，相对于 `plugins/EasyTP/` |
-| `commands.<class>.enable` | `true` | 类级开关：`rtp`、`player-teleport`、`home`。关闭即注销该类命令 |
+| `commands.<class>.enable` | `true` | 类级开关：`rtp`、`player-teleport`、`home`、`back`。关闭即注销该类命令 |
 | `commands.<command>.cooldown` | `rtp` 15、`tpa`/`tphere` 15、其余 0 | 冷却秒数，按玩家独立计时 |
-| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5、`home` 3 | 倒计时秒数 |
+| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5、`home` 3、`back` 0 | 倒计时秒数 |
 | `rtp.enabled` | `true` | `/rtp` 总开关 |
 | `rtp.performance-report.enabled` | `true` | 每次 `/rtp` 输出一行 `[RTP-PERF]`，含耗时与资源开销 |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | 回退距离范围，仅在未配置 `ring-zones` 时使用 |
@@ -378,6 +386,7 @@ mvn clean package
 | `/home [name]` | `easytp.command.home` | `true` | 传送至命名家 |
 | `/delhome [name]` | `easytp.command.delhome` | `true` | 删除命名家 |
 | `/homelist` | `easytp.command.homelist` | `true` | 打开家管理 GUI |
+| `/back` | `easytp.command.back` | `true` | 返回上一次传送前的位置，或死亡的位置 |
 
 > `/rtp structure <structure>` **已废弃且默认关闭**。可通过 `rtp.structure.enabled: true` 重新启用，但计划移除。
 

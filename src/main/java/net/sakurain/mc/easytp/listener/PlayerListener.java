@@ -5,13 +5,14 @@ import org.bukkit.Location;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * 玩家事件监听：移动或受到伤害取消延迟传送，退出清理
+ * 玩家事件监听：移动或受到伤害取消延迟传送，死亡记录返回点，退出清理
  */
 public class PlayerListener implements Listener {
 
@@ -57,9 +58,21 @@ public class PlayerListener implements Listener {
         }
     }
 
+    /**
+     * Remember where the player died, so {@code /back} can bring them back to the spot.
+     *
+     * <p>The death event carries the position the player actually died at, which is not the
+     * position they respawn at.</p>
+     */
+    @EventHandler
+    public void onPlayerDeath(@NotNull PlayerDeathEvent event) {
+        teleportManager.recordDeath(event.getPlayer(), event.getEntity().getLocation());
+    }
+
     @EventHandler
     public void onPlayerQuit(@NotNull PlayerQuitEvent event) {
         teleportManager.cancelPendingTeleport(event.getPlayer(), false);
         teleportManager.forgetHomeNames(event.getPlayer().getUniqueId());
+        teleportManager.forgetBackHistory(event.getPlayer().getUniqueId());
     }
 }

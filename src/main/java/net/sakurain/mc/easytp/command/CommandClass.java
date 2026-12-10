@@ -28,7 +28,10 @@ public enum CommandClass {
     PLAYER_TELEPORT("player-teleport", List.of("tpa", "tphere", "tpaccept", "tpdeny")),
 
     /** Home management: {@code /home}, {@code /sethome}, {@code /homelist}, {@code /delhome}. */
-    HOME("home", List.of("home", "sethome", "homelist", "delhome"));
+    HOME("home", List.of("home", "sethome", "homelist", "delhome")),
+
+    /** The return trip: {@code /back}. */
+    BACK("back", List.of("back"));
 
     private final String configKey;
     private final List<String> commands;

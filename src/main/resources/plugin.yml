@@ -49,6 +49,10 @@ commands:
     description: 列出你的家
     usage: /homelist
     permission: easytp.command.homelist
+  back:
+    description: 返回上一次传送前的位置
+    usage: /back
+    permission: easytp.command.back
   easytp:
     description: EasyTP 管理命令
     usage: /easytp reload
@@ -81,6 +85,9 @@ permissions:
     default: true
   easytp.command.homelist:
     description: 使用 /homelist
+    default: true
+  easytp.command.back:
+    description: 使用 /back
     default: true
   easytp.admin.bypass-cooldown:
     description: 跳过传送冷却

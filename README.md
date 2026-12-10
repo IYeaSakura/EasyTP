@@ -49,6 +49,13 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Multiple Homes**: Configurable maximum number of homes per player.
 - **Persistent Storage**: Homes are stored in a built-in SQLite database (`plugins/EasyTP/data.db`). An existing `homes.yml` is imported on first start and renamed to `homes.yml.migrated`.
 
+### Return Trip
+- **/back**: Return to where you stood before the last teleport — random teleport, home or TPA.
+- **Death Point**: If you died since then, `/back` takes you to the spot you died at instead.
+- **Toggling**: Using `/back` records where you were standing, so a second `/back` brings you straight back — the two positions swap, the way `/back` behaves on most servers.
+- **In Memory Only**: The return points live in memory and are cleared when the server stops. A death point is forgotten as soon as you teleport again.
+- **Cross-Dimension**: Allowed by default, because a return trip may well end in another world. Restrict it with `dimensions.back`.
+
 ### Delayed Teleport
 - **Countdown Timer**: Configurable delay before teleportation completes.
 - **Title Countdown**: Optional on-screen title showing remaining seconds.
@@ -66,6 +73,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
   | RTP | `commands.rtp.enable` | `/rtp` |
   | Player teleports | `commands.player-teleport.enable` | `/tpa`, `/tphere`, `/tpaccept`, `/tpdeny` |
   | Homes | `commands.home.enable` | `/home`, `/sethome`, `/homelist`, `/delhome` |
+  | Return trip | `commands.back.enable` | `/back` |
 
   Disabling a class **unregisters** its commands, so players cannot see or run them. Changing a
   switch requires a server restart.
@@ -338,9 +346,9 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 |-----|---------|-------------|
 | `language` | `zh` | Locale for messages and console logs |
 | `database.file` | `data.db` | SQLite file, relative to `plugins/EasyTP/` |
-| `commands.<class>.enable` | `true` | Class switch: `rtp`, `player-teleport`, `home`. Off = commands unregistered |
+| `commands.<class>.enable` | `true` | Class switch: `rtp`, `player-teleport`, `home`, `back`. Off = commands unregistered |
 | `commands.<command>.cooldown` | `rtp` 15, `tpa`/`tphere` 15, others 0 | Cooldown in seconds, counted per player |
-| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5, `home` 3 | Countdown in seconds |
+| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5, `home` 3, `back` 0 | Countdown in seconds |
 | `rtp.enabled` | `true` | Master switch for `/rtp` |
 | `rtp.performance-report.enabled` | `true` | Print one `[RTP-PERF]` line per `/rtp` with its duration and resource cost |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | Fallback band, used only when `ring-zones` is absent |
@@ -392,6 +400,7 @@ Messages are **not** stored in `config.yml`; they live in the language files des
 | `/home [name]` | `easytp.command.home` | `true` | Teleport to a named home |
 | `/delhome [name]` | `easytp.command.delhome` | `true` | Delete a named home |
 | `/homelist` | `easytp.command.homelist` | `true` | Open the home management GUI |
+| `/back` | `easytp.command.back` | `true` | Return to your previous location, or to where you died |
 
 > `/rtp structure <structure>` is **deprecated and disabled by default**. It can be re-enabled with
 > `rtp.structure.enabled: true` and is planned for removal.

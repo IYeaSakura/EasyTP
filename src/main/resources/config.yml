@@ -60,6 +60,15 @@ commands:
   homelist:
     cooldown: 0
 
+  # --- 命令组：返回（/back）---
+  # enable 是整组开关，cooldown / delay 是这一条命令自己的设置。
+  # delay 取 0：/back 多半是"按错了 /rtp 想回去"，再等 5 秒很别扭。
+  # 记录只在内存中，重启后清空；详见 README 的 /back 一节。
+  back:
+    enable: true
+    cooldown: 0
+    delay: 0
+
 rtp:
   enabled: true
   # 每次 /rtp 请求输出一行日志，记录耗时与对服务端的开销：搜索耗时与总耗时、进程 CPU
@@ -198,6 +207,8 @@ dimensions:
   tphere: [OVERWORLD, NETHER, THE_END]
   tpaccept: [OVERWORLD, NETHER, THE_END]
   tpdeny: [OVERWORLD, NETHER, THE_END]
+  # back 默认不限制：回程本来就可能跨维度。需要限制"可以在哪些维度使用 /back"时再打开下面这行。
+  # back: [OVERWORLD, NETHER, THE_END]
 
 # 传送的视觉与音效
 effects:

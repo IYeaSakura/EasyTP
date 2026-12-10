@@ -92,6 +92,11 @@ public class TeleportManager {
      */
     private final Set<String> warnedDimensions = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Where players stood before their last teleport, and where they last died. Backs {@code /back}.
+     */
+    private final BackHistory backHistory = new BackHistory();
+
     public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
                            @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor) {
         this.plugin = plugin;
@@ -971,6 +976,9 @@ public class TeleportManager {
      */
     public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey,
                                      @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report) {
+        // Every teleport of this plugin goes through here, so this is the one place that has to
+        // remember where the player came from for /back.
+        rememberOrigin(player);
         cancelPendingTeleport(player, false);
         int delaySeconds = readCommandDelay(commandKey);
         if (delaySeconds <= 0) {
@@ -1173,6 +1181,104 @@ public class TeleportManager {
 
     public boolean hasPendingTeleport(@NotNull Player player) {
         return pendingTeleports.containsKey(player.getUniqueId());
+    }
+
+    // endregion
+
+    // region Return trip (/back)
+
+    /**
+     * Send the player back to where they stood before the last teleport, or to where they died.
+     *
+     * <p>The death spot wins over the teleport origin, and using it consumes it: a player who
+     * died and respawned goes back to where they died, and the next {@code /back} falls back to
+     * the teleport origin. Teleporting afterwards clears the death spot, because once the player
+     * has moved on it is no longer where they want to return to.</p>
+     *
+     * <p>Crossing dimensions is allowed here on purpose — a return trip may well end in another
+     * world than it started in. Operators who disagree can still restrict the command with
+     * {@code dimensions.back}.</p>
+     */
+    public void teleportBack(@NotNull Player player) {
+        UUID uuid = player.getUniqueId();
+        BackHistory.Target target = backHistory.resolve(uuid);
+        if (target == null) {
+            MessageUtil.send(player, "back-no-location");
+            return;
+        }
+        Location destination = toLocation(target.point());
+        if (destination == null) {
+            MessageUtil.send(player, "back-world-unloaded");
+            return;
+        }
+        if (!checkDimension(player, "back")) {
+            return;
+        }
+        if (!checkCooldown(player, "back")) {
+            return;
+        }
+        boolean fromDeath = target.fromDeath();
+        startDelayedTeleport(player, destination, "back", () -> {
+            setCooldown(player, "back");
+            MessageUtil.send(player, fromDeath ? "back-returned-death" : "back-returned");
+        });
+    }
+
+    /**
+     * Remember where a player stood, so {@code /back} can undo the teleport that follows.
+     *
+     * <p>Called for every teleport, including {@code /back} itself: that is what makes a second
+     * {@code /back} return to where the first one came from.</p>
+     */
+    private void rememberOrigin(@NotNull Player player) {
+        Location location = player.getLocation().clone();
+        World world = location.getWorld();
+        if (world == null) {
+            return;
+        }
+        backHistory.recordOrigin(player.getUniqueId(), new BackPoint(world.getName(),
+                location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch()));
+        // The player has moved on, so the spot they died at is no longer "back".
+        backHistory.clearDeath(player.getUniqueId());
+    }
+
+    /**
+     * Remember where a player died, so {@code /back} can take them there.
+     *
+     * @param player   the player who died
+     * @param location where they died
+     */
+    public void recordDeath(@NotNull Player player, @NotNull Location location) {
+        World world = location.getWorld();
+        if (world == null) {
+            return;
+        }
+        backHistory.recordDeath(player.getUniqueId(), new BackPoint(world.getName(),
+                location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch()));
+    }
+
+    /**
+     * Drop the return points of a player who left the server.
+     *
+     * @param uuid the player
+     */
+    public void forgetBackHistory(@NotNull UUID uuid) {
+        backHistory.clear(uuid);
+    }
+
+    /**
+     * Rebuild a location from a stored point.
+     *
+     * @param point the stored point
+     * @return the location, or {@code null} when the world is not loaded
+     */
+    @Nullable
+    private Location toLocation(@NotNull BackPoint point) {
+        World world = Bukkit.getWorld(point.world());
+        if (world == null) {
+            return null;
+        }
+        return new Location(world, point.x(), point.y(), point.z(), point.yaw(), point.pitch());
     }
 
     // endregion
