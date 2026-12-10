@@ -20,3 +20,7 @@ docs/bench/*/spiral_*.csv
 
 # bytecode from the analysis scripts in docs/
 __pycache__/
+
+# per-machine agent workspace: local notes and working state. Not build output,
+# never read by the plugin, so it does not belong in the repository.
+.workbuddy/
