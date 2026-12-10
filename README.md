@@ -234,6 +234,8 @@ On first startup, the plugin generates:
 
 ## Development
 
+> Contributor handover notes (architecture, verification, roadmap; written in Chinese): [docs/handover.md](docs/handover.md).
+
 ### Build Commands
 
 | Command | Description |

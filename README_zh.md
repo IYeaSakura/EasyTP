@@ -225,6 +225,8 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 
 ## 开发
 
+> 贡献者交接文档（架构、验证方法、路线图）：[docs/handover.md](docs/handover.md)。
+
 ### 构建命令
 
 | 命令 | 说明 |
