@@ -49,6 +49,16 @@
 - **多个家**：可配置每位玩家最多可设置的家数量。
 - **持久化存储**：家存储在内置 SQLite 数据库（`plugins/EasyTP/data.db`）中。首次启动会导入已有的 `homes.yml` 并重命名为 `homes.yml.migrated`。
 
+### 主城与出生点
+- **/sethub [name]**：将当前位置保存为全服共享的主城（权限 `easytp.command.sethub`，默认仅 OP）。
+- **/hub [name]**：传送至主城。任何玩家都能使用，只有管理员能创建或删除主城。
+- **/hubs**：列出所有主城及其世界与坐标，玩家据此知道有哪些名字可用。
+- **/delhub [name]**：删除主城（权限 `easytp.command.delhub`，默认仅 OP）。控制台同样可以执行。
+- **可建多个主城**：一个服务器可以同时保留多个主城——主城本身、副本入口、市场——按名字切换。
+- **/spawn**：传送到玩家当前世界的出生点，与原版 `/spawn` 一致；可用 `commands.spawn.world` 固定到某一个世界。
+- **与家不同**：主城全服共享，单独建表存放——玩家既不能用 `/sethome` 覆盖服务器出生点，也不会因为删掉一个家而把主城一起删掉。
+- **持久化存储**：主城与家存在同一个 SQLite 数据库里（`easytp_hubs` 表），启动时载入内存。
+
 ### 返回
 - **/back**：回到上一次传送前所在的位置——随机传送、家、玩家互传都算。
 - **死亡点**：若在那之后死亡过，`/back` 会把你送到死亡的位置。
@@ -66,7 +76,7 @@
 ### 冷却与权限
 - **按命令冷却**：每个命令都有自己的 `commands.<command>.cooldown`，**按玩家独立计时**，绝不跨玩家共享。设为 `0` 即关闭冷却。
 - **按命令延迟**：倒计时长度按命令配置在 `commands.<command>.delay`。
-- **命令类**：命令分为三类，每类有独立开关：
+- **命令类**：命令分为六类，每类有独立开关：
 
   | 类 | 开关 | 包含命令 |
   |----|------|----------|
@@ -74,6 +84,8 @@
   | 玩家传送 | `commands.player-teleport.enable` | `/tpa`、`/tphere`、`/tpaccept`、`/tpdeny` |
   | 家 | `commands.home.enable` | `/home`、`/sethome`、`/homelist`、`/delhome` |
   | 返回 | `commands.back.enable` | `/back` |
+  | 主城 | `commands.hub.enable` | `/hub`、`/sethub`、`/hubs`、`/delhub` |
+  | 出生点 | `commands.spawn.enable` | `/spawn` |
 
   关闭某一类会**注销**该类命令，玩家无法看到或执行。修改开关需要重启服务器。
 - **管理员绕过**：`easytp.admin.bypass-cooldown` 允许管理员跳过冷却。
@@ -83,8 +95,8 @@
 有两个互相独立的设置，一个管**命令能在哪使用**，另一个管**能把玩家送到哪**：
 
 - **按命令白名单**：`dimensions.<command>` 把命令限制在指定维度内。每个命令都有自己的列表
-  （`rtp`、`home`、`sethome`、`delhome`、`tpa`、`tphere`、`tpaccept`、`tpdeny`）。
-  列表缺失或为空表示**不做限制**，这也是默认行为。
+  （`rtp`、`home`、`sethome`、`delhome`、`tpa`、`tphere`、`tpaccept`、`tpdeny`、`hub`、`sethub`、
+  `delhub`、`spawn`）。列表缺失或为空表示**不做限制**，这也是默认行为。
 - **跨维度开关**：将 `teleport.allow-cross-dimension` 设为 `false` 后，任何会把玩家送到其他维度的
   传送都会被拒绝，并在提示中说明来源与目标维度。覆盖 `/home`、`/tpa`、`/tphere`、同意请求，
   以及从 `/homelist` GUI 传送。`/rtp` 不受影响——它只在玩家当前世界内搜索。
@@ -184,7 +196,10 @@ EasyTP/
     │   │   ├── listener/
     │   │   │   └── PlayerListener.java    # 移动、受伤和退出处理
     │   │   ├── manager/
-    │   │   │   └── TeleportManager.java   # 冷却、延迟传送、TPA、家、特效
+    │   │   │   ├── TeleportManager.java   # 冷却、延迟传送、TPA、家、特效
+    │   │   │   ├── HubManager.java         # 全服主城：缓存、增删改查、传送
+    │   │   │   ├── SpawnManager.java       # 世界出生点
+    │   │   │   └── BackHistory.java        # /back 的返回点
     │   │   ├── rtp/                       # 随机传送引擎
     │   │   │   ├── RtpEngine.java         # 预载池调度、异步校验、安全检查
     │   │   │   ├── RtpStorage.java        # RTP 状态的写回式持久化
@@ -193,14 +208,16 @@ EasyTP/
     │   │   │   ├── pool/                  # 热/冷/候选三级预载池
     │   │   │   ├── scheduler/             # 线程抽象（Bukkit 实现）
     │   │   │   └── spiral/                # 螺旋坐标生成器与环带
-    │   │   ├── storage/                   # SQLite 连接、家仓库、家记录
+    │   │   ├── storage/                   # SQLite 连接、家/主城仓库与记录
     │   │   └── util/
-    │   │       └── MessageUtil.java       # MiniMessage 加载与发送工具
+    │   │       ├── MessageUtil.java       # MiniMessage 加载与发送工具
+    │   │       ├── ConsoleLog.java        # 本地化的控制台模板
+    │   │       └── NameValidator.java     # 家名与主城名共用的命名规则
     │   └── resources/
     │       ├── plugin.yml                 # 插件元数据与权限
     │       ├── config.yml                 # 默认配置
     │       └── lang/                      # messages_en/zh.yml、console_en/zh.yml
-    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5：DatabaseManager、HomeRepository
+    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5：DatabaseManager、HomeRepository、HubRepository
 ```
 
 ---
@@ -321,6 +338,7 @@ mvn clean package
 | `commands` | 类级开关与按命令的冷却 / 延迟 |
 | `rtp` | 螺旋采样、空间记忆、预载池与安全选项 |
 | `home` | 每位玩家最大家数量 |
+| `hub` | 主城的默认名称 |
 | `tpa` | TPA 开关与请求超时 |
 | `effects` | 粒子与音效 |
 
@@ -333,9 +351,9 @@ mvn clean package
 |--------|--------|------|
 | `language` | `zh` | 消息与控制台日志的语言 |
 | `database.file` | `data.db` | SQLite 文件，相对于 `plugins/EasyTP/` |
-| `commands.<class>.enable` | `true` | 类级开关：`rtp`、`player-teleport`、`home`、`back`。关闭即注销该类命令 |
+| `commands.<class>.enable` | `true` | 类级开关：`rtp`、`player-teleport`、`home`、`back`、`hub`、`spawn`。关闭即注销该类命令 |
 | `commands.<command>.cooldown` | `rtp` 15、`tpa`/`tphere` 15、其余 0 | 冷却秒数，按玩家独立计时 |
-| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5、`home` 3、`back` 0 | 倒计时秒数 |
+| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5、`home`/`hub` 3、`back`/`spawn` 0 | 倒计时秒数 |
 | `rtp.enabled` | `true` | `/rtp` 总开关 |
 | `rtp.performance-report.enabled` | `true` | 每次 `/rtp` 输出一行 `[RTP-PERF]`，含耗时与资源开销 |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | 回退距离范围，仅在未配置 `ring-zones` 时使用 |
@@ -358,11 +376,13 @@ mvn clean package
 | `rtp.structure.max-safe-distance` | `256` | 在目标结构周围的搜索半径 |
 | `rtp.structure.enabled` | `false` | 已废弃的结构传送，默认关闭 |
 | `home.max-homes` | `5` | 每位玩家的家数量上限。**全局值**：按权限分级（`easytp.max-homes.<n>`）尚未实现 |
+| `hub.default-name` | `main` | `/hub`、`/sethub`、`/delhub` 不带参数时使用的主城名 |
 | `tpa.enabled` | `true` | TPA 请求总开关 |
 | `tpa.timeout` | `30` | 待处理请求的过期秒数 |
 | `teleport.show-title` | `true` | 屏幕标题倒计时 |
 | `teleport.allow-cross-dimension` | `true` | 是否允许把玩家送到其他维度 |
 | `dimensions.<command>` | 全部维度 | 该命令允许被使用的维度 |
+| `commands.spawn.world` | `""` | `/spawn` 使用哪个世界的出生点。留空表示玩家当前所在的世界 |
 | `effects.enabled` | `true` | 传送粒子与音效 |
 | `debug.enabled` | `false` | 输出 `[DEBUG]` 详细控制台诊断 |
 | `debug.summary-interval-seconds` | `30` | RTP 流水线汇总的打印间隔 |
@@ -387,6 +407,9 @@ mvn clean package
 | `/delhome [name]` | `easytp.command.delhome` | `true` | 删除命名家 |
 | `/homelist` | `easytp.command.homelist` | `true` | 打开家管理 GUI |
 | `/back` | `easytp.command.back` | `true` | 返回上一次传送前的位置，或死亡的位置 |
+| `/hub [name]` | `easytp.command.hub` | `true` | 传送至主城（默认 `main`） |
+| `/hubs` | `easytp.command.hubs` | `true` | 列出所有主城 |
+| `/spawn` | `easytp.command.spawn` | `true` | 传送至当前世界的出生点 |
 
 > `/rtp structure <structure>` **已废弃且默认关闭**。可通过 `rtp.structure.enabled: true` 重新启用，但计划移除。
 
@@ -396,6 +419,8 @@ mvn clean package
 
 | 权限 | 默认 | 说明 |
 |------|------|------|
+| `easytp.command.sethub` | `op` | 使用 `/sethub` 创建或移动主城 |
+| `easytp.command.delhub` | `op` | 使用 `/delhub` 删除主城 |
 | `easytp.admin.bypass-cooldown` | `op` | 绕过所有传送冷却 |
 | `easytp.admin.reload` | `op` | 使用 `/easytp reload` |
 
@@ -403,6 +428,8 @@ mvn clean package
 
 | 命令 | 权限 | 说明 |
 |------|------|------|
+| `/sethub [name]` | `easytp.command.sethub` | 将当前位置设为主城 |
+| `/delhub [name]` | `easytp.command.delhub` | 删除主城（控制台可用） |
 | `/easytp reload` | `easytp.admin.reload` | 重新读取 `config.yml` 与语言文件 |
 
 ### 热重载
@@ -410,8 +437,8 @@ mvn clean package
 `/easytp reload` 无需重启服务器即可重新读取 `config.yml` 与语言文件。
 
 - **立即生效**：消息与 `language`；全部 `commands.<command>.cooldown` / `.delay`；`home.max-homes`；
-  `tpa.*`；`rtp.enabled`；`teleport.show-title`；`effects.enabled`；以及 `rtp.spiral`、
-  `rtp.spatial-memory`、`rtp.pool`、安全选项与结构传送各节。
+  `hub.default-name`；`commands.spawn.world`；`tpa.*`；`rtp.enabled`；`teleport.show-title`；
+  `effects.enabled`；以及 `rtp.spiral`、`rtp.spatial-memory`、`rtp.pool`、安全选项与结构传送各节。
 - **需重启生效**：`commands.<class>.enable`（命令只在启动时注册一次）与 `database.file`
   （SQLite 连接已打开）。重载会检测到并明确告知。
 - **失败安全**：应用之前会先解析文件。若 `config.yml` 不是合法 YAML，重载会被中止、当前配置继续

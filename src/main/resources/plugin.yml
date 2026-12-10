@@ -53,6 +53,26 @@ commands:
     description: 返回上一次传送前的位置
     usage: /back
     permission: easytp.command.back
+  hub:
+    description: 传送到主城
+    usage: /hub [name]
+    permission: easytp.command.hub
+  sethub:
+    description: 设置主城到当前位置
+    usage: /sethub [name]
+    permission: easytp.command.sethub
+  hubs:
+    description: 列出所有主城
+    usage: /hubs
+    permission: easytp.command.hubs
+  delhub:
+    description: 删除主城
+    usage: /delhub [name]
+    permission: easytp.command.delhub
+  spawn:
+    description: 传送到出生点
+    usage: /spawn
+    permission: easytp.command.spawn
   easytp:
     description: EasyTP 管理命令
     usage: /easytp reload
@@ -88,6 +108,21 @@ permissions:
     default: true
   easytp.command.back:
     description: 使用 /back
+    default: true
+  easytp.command.hub:
+    description: 使用 /hub
+    default: true
+  easytp.command.hubs:
+    description: 使用 /hubs
+    default: true
+  easytp.command.sethub:
+    description: 使用 /sethub 设置主城
+    default: op
+  easytp.command.delhub:
+    description: 使用 /delhub 删除主城
+    default: op
+  easytp.command.spawn:
+    description: 使用 /spawn
     default: true
   easytp.admin.bypass-cooldown:
     description: 跳过传送冷却

@@ -49,6 +49,16 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Multiple Homes**: Configurable maximum number of homes per player.
 - **Persistent Storage**: Homes are stored in a built-in SQLite database (`plugins/EasyTP/data.db`). An existing `homes.yml` is imported on first start and renamed to `homes.yml.migrated`.
 
+### Main Cities & Spawn
+- **/sethub [name]**: Save the current location as a server-wide main city (permission `easytp.command.sethub`, default `op`).
+- **/hub [name]**: Teleport to a main city. Everybody may travel to one; only operators may create or remove them.
+- **/hubs**: List every main city with its world and coordinates, so players can see the names they may travel to.
+- **/delhub [name]**: Delete a main city (permission `easytp.command.delhub`, default `op`). Works from the console too.
+- **Named Cities**: A server may keep several main cities — the hub itself, the arena entrance, the market — and switch between them by name.
+- **/spawn**: Teleport to the spawn point of the player's current world, like vanilla `/spawn`. Pin it to one world with `commands.spawn.world`.
+- **Not a Home**: Main cities are shared by everybody and live in their own table, so a player can neither overwrite the server's spawn point with `/sethome` nor delete the main city by removing a home.
+- **Persistent Storage**: Main cities are stored in the same SQLite database as the homes (`easytp_hubs` table) and are loaded into memory at startup.
+
 ### Return Trip
 - **/back**: Return to where you stood before the last teleport — random teleport, home or TPA.
 - **Death Point**: If you died since then, `/back` takes you to the spot you died at instead.
@@ -66,7 +76,7 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 ### Cooldowns & Permissions
 - **Per-Command Cooldowns**: Every command has its own `commands.<command>.cooldown`, counted **separately for each player** and never shared between players. `0` disables the cooldown.
 - **Per-Command Delays**: Countdown length is configured per command under `commands.<command>.delay`.
-- **Command Classes**: Commands are grouped into three classes, each with its own on/off switch:
+- **Command Classes**: Commands are grouped into six classes, each with its own on/off switch:
 
   | Class | Switch | Commands |
   |-------|--------|----------|
@@ -74,6 +84,8 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
   | Player teleports | `commands.player-teleport.enable` | `/tpa`, `/tphere`, `/tpaccept`, `/tpdeny` |
   | Homes | `commands.home.enable` | `/home`, `/sethome`, `/homelist`, `/delhome` |
   | Return trip | `commands.back.enable` | `/back` |
+  | Main cities | `commands.hub.enable` | `/hub`, `/sethub`, `/hubs`, `/delhub` |
+  | Spawn | `commands.spawn.enable` | `/spawn` |
 
   Disabling a class **unregisters** its commands, so players cannot see or run them. Changing a
   switch requires a server restart.
@@ -86,7 +98,8 @@ used**, the other about **where it may send the player**:
 
 - **Per-Command Whitelist**: `dimensions.<command>` limits a command to a set of dimensions. Each
   command has its own list (`rtp`, `home`, `sethome`, `delhome`, `tpa`, `tphere`, `tpaccept`,
-  `tpdeny`). A missing or empty list means **no restriction**, which is the default.
+  `tpdeny`, `hub`, `sethub`, `delhub`, `spawn`). A missing or empty list means **no restriction**,
+  which is the default.
 - **Cross-Dimension Toggle**: with `teleport.allow-cross-dimension: false`, any teleport that would
   move a player into another dimension is refused and both dimensions are named in the message. This
   covers `/home`, `/tpa`, `/tphere`, accepting a request, and teleporting from the `/homelist` GUI.
@@ -192,7 +205,10 @@ EasyTP/
     │   │   ├── listener/
     │   │   │   └── PlayerListener.java    # Movement, damage, and quit handling
     │   │   ├── manager/
-    │   │   │   └── TeleportManager.java   # Cooldowns, delayed teleports, TPA, homes, effects
+    │   │   │   ├── TeleportManager.java   # Cooldowns, delayed teleports, TPA, homes, effects
+    │   │   │   ├── HubManager.java         # Server-wide main cities: cache, CRUD, teleport
+    │   │   │   ├── SpawnManager.java       # The world spawn point
+    │   │   │   └── BackHistory.java        # Return points for /back
     │   │   ├── rtp/                       # Random teleport engine
     │   │   │   ├── RtpEngine.java         # Pool scheduling, async validation, safety checks
     │   │   │   ├── RtpStorage.java        # Write-behind persistence for RTP state
@@ -201,14 +217,16 @@ EasyTP/
     │   │   │   ├── pool/                  # Hot / cold / candidate preload pool
     │   │   │   ├── scheduler/             # Threading abstraction (Bukkit implementation)
     │   │   │   └── spiral/                # Spiral coordinate generator and ring zones
-    │   │   ├── storage/                   # SQLite connection, home repository, home records
+    │   │   ├── storage/                   # SQLite connection, home/hub repositories, records
     │   │   └── util/
-    │   │       └── MessageUtil.java       # MiniMessage loading and sending helpers
+    │   │       ├── MessageUtil.java       # MiniMessage loading and sending helpers
+    │   │       ├── ConsoleLog.java        # Localized console templates
+    │   │       └── NameValidator.java     # Shared rules for home and main city names
     │   └── resources/
     │       ├── plugin.yml                 # Plugin metadata and permissions
     │       ├── config.yml                 # Default configuration
     │       └── lang/                      # messages_en/zh.yml, console_en/zh.yml
-    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5: DatabaseManager, HomeRepository
+    └── test/java/net/sakurain/mc/easytp/storage/  # JUnit 5: DatabaseManager, HomeRepository, HubRepository
 ```
 
 ---
@@ -334,6 +352,7 @@ All configuration is located in `plugins/EasyTP/config.yml`.
 | `commands` | Per-class switches and per-command cooldown / delay |
 | `rtp` | Spiral sampling, spatial memory, preload pool, safety options |
 | `home` | Maximum homes per player |
+| `hub` | Default name of the main city |
 | `tpa` | TPA switch and request timeout |
 | `effects` | Particles and sounds |
 
@@ -346,9 +365,9 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 |-----|---------|-------------|
 | `language` | `zh` | Locale for messages and console logs |
 | `database.file` | `data.db` | SQLite file, relative to `plugins/EasyTP/` |
-| `commands.<class>.enable` | `true` | Class switch: `rtp`, `player-teleport`, `home`, `back`. Off = commands unregistered |
+| `commands.<class>.enable` | `true` | Class switch: `rtp`, `player-teleport`, `home`, `back`, `hub`, `spawn`. Off = commands unregistered |
 | `commands.<command>.cooldown` | `rtp` 15, `tpa`/`tphere` 15, others 0 | Cooldown in seconds, counted per player |
-| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5, `home` 3, `back` 0 | Countdown in seconds |
+| `commands.<command>.delay` | `rtp`/`tpa`/`tphere` 5, `home`/`hub` 3, `back`/`spawn` 0 | Countdown in seconds |
 | `rtp.enabled` | `true` | Master switch for `/rtp` |
 | `rtp.performance-report.enabled` | `true` | Print one `[RTP-PERF]` line per `/rtp` with its duration and resource cost |
 | `rtp.min-radius` / `max-radius` | `2000` / `5000` | Fallback band, used only when `ring-zones` is absent |
@@ -371,11 +390,13 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `rtp.structure.max-safe-distance` | `256` | Search radius around a target structure |
 | `rtp.structure.enabled` | `false` | Deprecated structure RTP. Off by default |
 | `home.max-homes` | `5` | Homes per player. **Global value** — per-permission limits (`easytp.max-homes.<n>`) are not implemented yet |
+| `hub.default-name` | `main` | Main city used by `/hub`, `/sethub` and `/delhub` when no name is given |
 | `tpa.enabled` | `true` | Master switch for TPA requests |
 | `tpa.timeout` | `30` | Seconds before a pending request expires |
 | `teleport.show-title` | `true` | On-screen title countdown |
 | `teleport.allow-cross-dimension` | `true` | Allow teleports that move a player to another dimension |
 | `dimensions.<command>` | all dimensions | Dimensions a command may be used from |
+| `commands.spawn.world` | `""` | World whose spawn point `/spawn` uses. Empty = the player's current world |
 | `effects.enabled` | `true` | Teleport particles and sounds |
 | `debug.enabled` | `false` | Verbose `[DEBUG]` console diagnostics |
 | `debug.summary-interval-seconds` | `30` | How often the RTP pipeline summary is printed |
@@ -401,6 +422,9 @@ Messages are **not** stored in `config.yml`; they live in the language files des
 | `/delhome [name]` | `easytp.command.delhome` | `true` | Delete a named home |
 | `/homelist` | `easytp.command.homelist` | `true` | Open the home management GUI |
 | `/back` | `easytp.command.back` | `true` | Return to your previous location, or to where you died |
+| `/hub [name]` | `easytp.command.hub` | `true` | Teleport to a main city (defaults to `main`) |
+| `/hubs` | `easytp.command.hubs` | `true` | List every main city |
+| `/spawn` | `easytp.command.spawn` | `true` | Teleport to the spawn point of your current world |
 
 > `/rtp structure <structure>` is **deprecated and disabled by default**. It can be re-enabled with
 > `rtp.structure.enabled: true` and is planned for removal.
@@ -411,6 +435,8 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 
 | Permission | Default | Description |
 |------------|---------|-------------|
+| `easytp.command.sethub` | `op` | Create or move a main city with `/sethub` |
+| `easytp.command.delhub` | `op` | Delete a main city with `/delhub` |
 | `easytp.admin.bypass-cooldown` | `op` | Bypass all teleport cooldowns |
 | `easytp.admin.reload` | `op` | Use `/easytp reload` |
 
@@ -418,6 +444,8 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 
 | Command | Permission | Description |
 |---------|------------|-------------|
+| `/sethub [name]` | `easytp.command.sethub` | Save your current position as a main city |
+| `/delhub [name]` | `easytp.command.delhub` | Delete a main city (console allowed) |
 | `/easytp reload` | `easytp.admin.reload` | Re-read `config.yml` and the language files |
 
 ### Hot Reload
@@ -425,8 +453,9 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 `/easytp reload` re-reads `config.yml` and the language files without restarting the server.
 
 - **Applied immediately**: messages and `language`; every `commands.<command>.cooldown` / `.delay`;
-  `home.max-homes`; `tpa.*`; `rtp.enabled`; `teleport.show-title`; `effects.enabled`; and the
-  `rtp.spiral`, `rtp.spatial-memory`, `rtp.pool`, safety, and structure sections.
+  `home.max-homes`; `hub.default-name`; `commands.spawn.world`; `tpa.*`; `rtp.enabled`;
+  `teleport.show-title`; `effects.enabled`; and the `rtp.spiral`, `rtp.spatial-memory`, `rtp.pool`,
+  safety, and structure sections.
 - **Needs a restart**: `commands.<class>.enable` (commands are registered once during startup) and
   `database.file` (the SQLite connection is already open). The reload detects these and tells you.
 - **Fails safe**: the file is parsed before anything is applied. If `config.yml` is not valid YAML

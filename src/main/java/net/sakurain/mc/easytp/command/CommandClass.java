@@ -31,7 +31,18 @@ public enum CommandClass {
     HOME("home", List.of("home", "sethome", "homelist", "delhome")),
 
     /** The return trip: {@code /back}. */
-    BACK("back", List.of("back"));
+    BACK("back", List.of("back")),
+
+    /**
+     * The server's main cities: {@code /hub}, {@code /sethub}, {@code /hubs}, {@code /delhub}.
+     *
+     * <p>Kept apart from {@link #HOME} because the permissions differ: everybody may travel to a
+     * main city, but only operators may create or remove one.</p>
+     */
+    HUB("hub", List.of("hub", "sethub", "hubs", "delhub")),
+
+    /** The world spawn: {@code /spawn}. */
+    SPAWN("spawn", List.of("spawn"));
 
     private final String configKey;
     private final List<String> commands;

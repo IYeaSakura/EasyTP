@@ -38,6 +38,13 @@ console:
     legacy-migrated: "Migrated %d home(s) from homes.yml to SQLite."
     legacy-rename-failed: "Could not rename homes.yml to homes.yml.migrated; deleting instead."
     db-task-failed: "Unhandled error in an EasyTP database task"
+    hub-save-failed: "Could not save main city: %s"
+    hub-delete-failed: "Could not delete main city: %s"
+    hub-load-failed: "Could not load the main cities: %s"
+  hub:
+    loaded: "Loaded %d main city/cities."
+    set: "Main city '%s' set by %s at %s"
+    deleted: "Main city '%s' deleted by %s"
   config:
     unknown-dimension: "Unknown dimension '%s' in dimensions.%s (accepted: OVERWORLD, NETHER, THE_END)"
     unknown-unsafe-block: "Unknown block in rtp.unsafe-blocks: %s"
@@ -61,6 +68,8 @@ console:
     teleport-cancelled-move: "%s cancelled the pending teleport by moving"
     teleport-cancelled-damage: "%s cancelled the pending teleport by taking damage"
     teleport-offline: "%s went offline during the countdown; teleport aborted"
+    hub-teleport: "%s teleported to the main city '%s'"
+    spawn-teleport: "%s teleported to the spawn point of %s"
     storage-flushed: "flushed %d spatial memory cell(s) in one transaction (now pending %d)"
     hot-pool-served: "%s served from the hot pool at %s"
     cold-pool-served: "%s serving from the cold pool %s[%d, %d]"

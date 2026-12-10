@@ -16,6 +16,7 @@ import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
 import net.sakurain.mc.easytp.util.MessageUtil;
+import net.sakurain.mc.easytp.util.NameValidator;
 import net.sakurain.mc.easytp.util.ServerCompat;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.*;
@@ -125,8 +126,15 @@ public class TeleportManager {
      * Folia. Everything a player can see — a chat line, a title, an inventory — goes through here.
      * A player who logged out in the meantime is simply skipped; the scheduler returns null for a
      * retired entity.</p>
+     *
+     * <p>Public because the other managers hand their results back to the player the same way:
+     * a hub lookup or a spawn lookup finishes on the database or the global thread, and only the
+     * player's own thread may talk to the player.</p>
+     *
+     * @param player the player whose thread should run the action
+     * @param action what to run
      */
-    private void runOnPlayer(@NotNull Player player, @NotNull Runnable action) {
+    public void runOnPlayer(@NotNull Player player, @NotNull Runnable action) {
         if (!player.isOnline()) {
             return;
         }
@@ -477,10 +485,7 @@ public class TeleportManager {
     }
 
     private boolean isValidHomeName(@NotNull String name) {
-        if (name.isBlank() || name.length() > 16) {
-            return false;
-        }
-        return name.chars().noneMatch(c -> c == '.' || c == '/' || Character.isWhitespace(c));
+        return NameValidator.isValidLocationName(name);
     }
 
     // endregion

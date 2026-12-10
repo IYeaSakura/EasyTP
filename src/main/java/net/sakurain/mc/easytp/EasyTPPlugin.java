@@ -3,6 +3,8 @@ package net.sakurain.mc.easytp;
 import net.sakurain.mc.easytp.command.*;
 import net.sakurain.mc.easytp.gui.GuiListener;
 import net.sakurain.mc.easytp.listener.PlayerListener;
+import net.sakurain.mc.easytp.manager.HubManager;
+import net.sakurain.mc.easytp.manager.SpawnManager;
 import net.sakurain.mc.easytp.manager.TeleportManager;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
@@ -40,6 +42,8 @@ public class EasyTPPlugin extends JavaPlugin {
     private RtpScheduler rtpScheduler;
     private RtpEngine rtpEngine;
     private TeleportManager teleportManager;
+    private HubManager hubManager;
+    private SpawnManager spawnManager;
     private GuiListener guiListener;
 
     // Snapshot of the settings read only during onEnable, used to report them after a reload.
@@ -71,7 +75,14 @@ public class EasyTPPlugin extends JavaPlugin {
         this.rtpScheduler = RtpScheduler.create(this);
         this.rtpEngine = new RtpEngine(this, databaseManager, rtpScheduler);
         this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor);
+        this.hubManager = new HubManager(this, databaseManager, dbExecutor, teleportManager);
+        this.spawnManager = new SpawnManager(this, teleportManager);
         this.guiListener = new GuiListener(this, teleportManager);
+
+        // The main cities are read into the cache before any command is registered: a player who
+        // types /hub in the first second after the server started must not be told that the main
+        // city does not exist.
+        this.hubManager.loadHubs();
 
         rtpEngine.start();
 
@@ -180,6 +191,14 @@ public class EasyTPPlugin extends JavaPlugin {
                 setExecutor("homelist", new HomeListCommand(teleportManager, guiListener));
             }
             case BACK -> setExecutor("back", new BackCommand(teleportManager));
+            case HUB -> {
+                setExecutor("hub", new HubCommand(hubManager));
+                setTabCompleter("hub", new HubTabCompleter(hubManager));
+                setExecutor("sethub", new SetHubCommand(hubManager));
+                setExecutor("hubs", new HubsCommand(hubManager));
+                setExecutor("delhub", new DelHubCommand(hubManager));
+            }
+            case SPAWN -> setExecutor("spawn", new SpawnCommand(spawnManager));
         }
     }
 
@@ -300,6 +319,14 @@ public class EasyTPPlugin extends JavaPlugin {
 
     public TeleportManager getTeleportManager() {
         return teleportManager;
+    }
+
+    public HubManager getHubManager() {
+        return hubManager;
+    }
+
+    public SpawnManager getSpawnManager() {
+        return spawnManager;
     }
 
     public DatabaseManager getDatabaseManager() {

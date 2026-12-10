@@ -69,6 +69,33 @@ commands:
     cooldown: 0
     delay: 0
 
+  # --- 命令组：主城（/hub、/sethub、/hubs、/delhub）---
+  # 主城是全服共享的固定地点，和玩家自己的家是两回事：
+  #   /hub    传送到主城
+  #   /sethub 把当前位置设为主城（需要 easytp.command.sethub，默认仅 OP）
+  #   /hubs   列出所有主城
+  #   /delhub 删除主城（需要 easytp.command.delhub，默认仅 OP）
+  hub:
+    enable: true
+    cooldown: 0
+    delay: 3
+  sethub:
+    cooldown: 0
+  hubs:
+    cooldown: 0
+  delhub:
+    cooldown: 0
+
+  # --- 命令组：出生点（/spawn）---
+  # world 决定 /spawn 去哪个世界的出生点：
+  #   留空（默认）——使用玩家当前所在世界的出生点，与原版 /spawn 一致
+  #   填世界名    ——固定前往该世界的出生点，适合只有一个主世界的服务器
+  spawn:
+    enable: true
+    cooldown: 0
+    delay: 3
+    world: ""
+
 rtp:
   enabled: true
   # 每次 /rtp 请求输出一行日志，记录耗时与对服务端的开销：搜索耗时与总耗时、进程 CPU
@@ -166,6 +193,11 @@ home:
   # 只能整服一起调高。该功能已评估，暂缓。
   max-homes: 5
 
+# 主城设置
+hub:
+  # /hub、/sethub、/delhub 不带参数时使用的主城名
+  default-name: "main"
+
 # TPA 请求设置
 tpa:
   enabled: true
@@ -209,6 +241,10 @@ dimensions:
   tpdeny: [OVERWORLD, NETHER, THE_END]
   # back 默认不限制：回程本来就可能跨维度。需要限制"可以在哪些维度使用 /back"时再打开下面这行。
   # back: [OVERWORLD, NETHER, THE_END]
+  hub: [OVERWORLD, NETHER, THE_END]
+  sethub: [OVERWORLD, NETHER, THE_END]
+  delhub: [OVERWORLD, NETHER, THE_END]
+  spawn: [OVERWORLD, NETHER, THE_END]
 
 # 传送的视觉与音效
 effects:

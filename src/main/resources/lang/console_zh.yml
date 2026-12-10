@@ -38,6 +38,13 @@ console:
     legacy-migrated: "已将 %d 个家从 homes.yml 迁移到 SQLite。"
     legacy-rename-failed: "无法把 homes.yml 重命名为 homes.yml.migrated，改为直接删除。"
     db-task-failed: "EasyTP 数据库任务出现未处理的错误"
+    hub-save-failed: "无法保存主城：%s"
+    hub-delete-failed: "无法删除主城：%s"
+    hub-load-failed: "无法读取主城列表：%s"
+  hub:
+    loaded: "已加载 %d 个主城。"
+    set: "主城 '%s' 由 %s 设置在 %s"
+    deleted: "主城 '%s' 已由 %s 删除"
   config:
     unknown-dimension: "'%s' 在 dimensions.%s 中无法识别（可用：OVERWORLD、NETHER、THE_END）"
     unknown-unsafe-block: "rtp.unsafe-blocks 中存在无法识别的方块：%s"
@@ -61,6 +68,8 @@ console:
     teleport-cancelled-move: "%s 因移动取消了待执行的传送"
     teleport-cancelled-damage: "%s 因受伤取消了待执行的传送"
     teleport-offline: "%s 在倒计时期间离线，传送已中止"
+    hub-teleport: "%s 传送到了主城 '%s'"
+    spawn-teleport: "%s 传送到了 %s 的出生点"
     storage-flushed: "已在一次事务中刷写 %d 个空间记忆格子（当前待刷写 %d 个）"
     hot-pool-served: "%s 由热池提供，位置 %s"
     cold-pool-served: "%s 由冷池提供，位置 %s[%d, %d]"

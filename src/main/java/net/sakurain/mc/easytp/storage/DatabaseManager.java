@@ -291,6 +291,24 @@ public class DatabaseManager {
                         )
                         """);
                 statement.execute("CREATE INDEX IF NOT EXISTS idx_homes_player ON easytp_homes(player_uuid)");
+
+                // The main cities are shared by the whole server rather than owned by a player, so
+                // they get their own table keyed by name. COLLATE NOCASE makes "Main" and "main"
+                // the same row instead of two main cities that differ only in spelling.
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_hubs (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            hub_name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                            world TEXT NOT NULL,
+                            x REAL NOT NULL,
+                            y REAL NOT NULL,
+                            z REAL NOT NULL,
+                            yaw REAL NOT NULL,
+                            pitch REAL NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            updated_at INTEGER NOT NULL
+                        )
+                        """);
             }
         });
     }
