@@ -26,6 +26,12 @@ public final class HomeIcon {
 
     public static final String GUI_TYPE_LIST = "home_list";
     public static final String GUI_TYPE_EDIT = "home_edit";
+    /**
+     * Hidden marker in the edit GUI, used only to carry the edited home's name. It must never share
+     * {@link #GUI_TYPE_LIST}: that tag declares "this item is a home entry", and a home entry is
+     * click-to-teleport on left click and click-to-delete on shift-right-click.
+     */
+    public static final String GUI_TYPE_EDIT_META = "home_edit_meta";
 
     private static final String KEY_HOME_NAME = "home_name";
     private static final String KEY_GUI_TYPE = "gui_type";
@@ -77,6 +83,32 @@ public final class HomeIcon {
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(getKey(plugin, KEY_HOME_NAME), PersistentDataType.STRING, home.name());
         pdc.set(getKey(plugin, KEY_GUI_TYPE), PersistentDataType.STRING, GUI_TYPE_LIST);
+
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /**
+     * Create the invisible marker that carries the name of the home being edited.
+     *
+     * <p>It is a plain filler pane on purpose: no display name, no lore, no action keys, and its own
+     * GUI type. Reusing {@link #createHomeIcon} here made the filler slot advertise "teleport /
+     * delete / edit" and, worse, behave that way — a left click on it teleported the player home and
+     * a shift-right-click deleted the very home they were editing.</p>
+     *
+     * @param plugin the plugin instance
+     * @param home   the home being edited
+     * @return the marker item
+     */
+    @NotNull
+    public static ItemStack createEditMarker(@NotNull EasyTPPlugin plugin, @NotNull HomeData home) {
+        ItemStack item = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false));
+
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        pdc.set(getKey(plugin, KEY_GUI_TYPE), PersistentDataType.STRING, GUI_TYPE_EDIT_META);
+        pdc.set(getKey(plugin, KEY_HOME_NAME), PersistentDataType.STRING, home.name());
 
         item.setItemMeta(meta);
         return item;

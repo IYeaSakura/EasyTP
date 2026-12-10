@@ -54,9 +54,9 @@ public class HomeEditGui {
                 HomeIcon.GUI_TYPE_EDIT,
                 "back"));
 
-        // Store the home name in a hidden slot for retrieval on click
-        org.bukkit.inventory.ItemStack marker = HomeIcon.createHomeIcon(plugin, home);
-        inventory.setItem(GUI_SIZE - 1, marker);
+        // Carry the edited home's name in a hidden slot, so a click still resolves the home even if
+        // the per-player editing state was cleared in between.
+        inventory.setItem(GUI_SIZE - 1, HomeIcon.createEditMarker(plugin, home));
 
         player.openInventory(inventory);
         GuiListener.setEditingHome(player.getUniqueId(), home.name());

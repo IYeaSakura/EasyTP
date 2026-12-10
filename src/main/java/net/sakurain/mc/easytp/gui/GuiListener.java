@@ -120,6 +120,8 @@ public class GuiListener implements Listener {
         } else if (guiType.equals(HomeIcon.GUI_TYPE_EDIT)) {
             handleEditClick(player, clicked);
         }
+        // Anything else is the hidden edit marker. The click is already cancelled above and the
+        // marker has no action of its own, so there is deliberately nothing to dispatch to.
     }
 
     private void handleListClick(@NotNull Player player, @NotNull ItemStack clicked, @NotNull InventoryClickEvent event) {

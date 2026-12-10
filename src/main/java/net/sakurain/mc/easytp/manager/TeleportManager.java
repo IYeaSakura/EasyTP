@@ -54,9 +54,25 @@ public class TeleportManager {
     private final EasyTPPlugin plugin;
     private final HomeRepository homeRepository;
     private final RtpEngine rtpEngine;
-    private final Map<String, Long> cooldowns = new HashMap<>();
-    private final Map<UUID, TeleportRequest> pendingRequests = new HashMap<>();
-    private final Map<UUID, PendingTeleport> pendingTeleports = new HashMap<>();
+    /**
+     * All three are read and written from more than one thread, so they must not be {@link HashMap}.
+     *
+     * <ul>
+     *   <li>{@code cooldowns}: written on the player's region thread, read from whichever region
+     *       runs the command.</li>
+     *   <li>{@code pendingRequests}: written on the target's region thread, removed by the global
+     *       scheduler's expiry callback — a different thread on Folia by construction.</li>
+     *   <li>{@code pendingTeleports}: touched by the entity scheduler, by the move/damage listeners
+     *       and by {@link #shutdown()} on the main thread.</li>
+     * </ul>
+     *
+     * <p>On Paper everything shares the main thread, which is why the bug was invisible there; on
+     * Folia a concurrent resize of a plain {@code HashMap} can corrupt the table, not merely return
+     * a stale value.</p>
+     */
+    private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
+    private final Map<UUID, TeleportRequest> pendingRequests = new ConcurrentHashMap<>();
+    private final Map<UUID, PendingTeleport> pendingTeleports = new ConcurrentHashMap<>();
     /**
      * Whitelist entries already reported as unrecognised, keyed by command and raw value, so a
      * typo produces one warning per config load instead of one per command use.
@@ -641,13 +657,17 @@ public class TeleportManager {
         if (!checkCooldown(requester, commandKey)) {
             return;
         }
-        if (pendingRequests.containsKey(target.getUniqueId())) {
+
+        int timeout = plugin.getConfig().getInt("tpa.timeout", 30);
+        TeleportRequest request = new TeleportRequest(requester.getUniqueId(), target.getUniqueId(), here,
+                System.currentTimeMillis() + timeout * 1000L);
+        // Test-then-put would let two requesters from two different regions both pass the check and
+        // overwrite each other, silently orphaning the first request until its expiry callback fired
+        // for the wrong sender.
+        if (pendingRequests.putIfAbsent(target.getUniqueId(), request) != null) {
             MessageUtil.send(requester, "pending-request");
             return;
         }
-
-        int timeout = plugin.getConfig().getInt("tpa.timeout", 30);
-        pendingRequests.put(target.getUniqueId(), new TeleportRequest(requester.getUniqueId(), target.getUniqueId(), here, System.currentTimeMillis() + timeout * 1000L));
         MessageUtil.send(requester, "request-sent", target.getName());
         sendRequestMessage(target, requester.getName(), here);
         setCooldown(requester, commandKey);
