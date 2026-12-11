@@ -7,6 +7,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.title.Title;
 import net.sakurain.mc.easytp.EasyTPPlugin;
+import net.sakurain.mc.easytp.integration.ClaimGuard;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.RtpPerformanceReport;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
@@ -61,6 +62,11 @@ public class TeleportManager {
     private final RtpEngine rtpEngine;
     private final DbExecutor dbExecutor;
     /**
+     * Land-claim lookups. A no-op guard when no claim plugin is installed, so every call site below
+     * stays free of {@code if (claimsInstalled)} branches.
+     */
+    private final ClaimGuard claimGuard;
+    /**
      * Last known home names per player, serving tab completion without a query.
      *
      * <p>Tab completion runs on the region thread and must answer immediately, so it cannot wait for
@@ -107,12 +113,14 @@ public class TeleportManager {
     private final DeathReturnTracker deathReturnTracker = new DeathReturnTracker();
 
     public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
-                           @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor) {
+                           @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor,
+                           @NotNull ClaimGuard claimGuard) {
         this.plugin = plugin;
         this.databaseManager = databaseManager;
         this.homeRepository = new HomeRepository(databaseManager);
         this.rtpEngine = rtpEngine;
         this.dbExecutor = dbExecutor;
+        this.claimGuard = claimGuard;
     }
 
     public void shutdown() {
@@ -173,6 +181,11 @@ public class TeleportManager {
         UUID uuid = player.getUniqueId();
         // Read everything player-bound here, while we still own the region.
         Location location = player.getLocation();
+        // Refuse before the write, not after: a home that silently never appears is worse than one
+        // that is refused with a reason.
+        if (blockedByClaims(player, "home.block-untrusted", location, "claim-sethome-denied")) {
+            return;
+        }
         HomeData data = HomeData.fromLocation(uuid, name, location);
         int maxHomes = getMaxHomes(player);
 
@@ -240,6 +253,12 @@ public class TeleportManager {
             return;
         }
         if (!checkCooldown(player, "home")) {
+            return;
+        }
+        // Re-checked on every teleport, not only when the home was created: trust can be revoked
+        // while the home still exists, and the row cannot know that.
+        if (blockedByClaims(player, "home.block-untrusted", location, "claim-home-revoked",
+                Placeholder.unparsed("name", home.name()))) {
             return;
         }
         startDelayedTeleport(player, location, "home", () -> {
@@ -396,6 +415,11 @@ public class TeleportManager {
         }
         UUID uuid = player.getUniqueId();
         Location location = player.getLocation().clone();
+        // The GUI equivalent of /sethome, so it obeys the same claim rule: resetting a home into a
+        // claim you have no rights in is exactly the move this is meant to stop.
+        if (blockedByClaims(player, "home.block-untrusted", location, "claim-sethome-denied")) {
+            return;
+        }
         String worldName = location.getWorld() == null ? null : location.getWorld().getName();
         if (worldName == null) {
             MessageUtil.send(player, "home-world-unloaded");
@@ -665,6 +689,68 @@ public class TeleportManager {
 
     // endregion
 
+    // region Claim policy
+
+    /**
+     * Decide whether land claims forbid an action here, and explain the refusal to the player.
+     *
+     * <p>One helper instead of four copies of the same five conditions. The order matters: the
+     * permission bypass is checked before the claim plugin is consulted, so an administrator never
+     * pays for a lookup that cannot change the outcome.</p>
+     *
+     * @param player             who would be refused
+     * @param configPath         the switch under {@code griefprevention.}, e.g. {@code home.block-untrusted}
+     * @param location           the place the action concerns
+     * @param messageKey         the message to send when refusing
+     * @param extraPlaceholders  additional placeholders the message needs
+     * @return {@code true} when the caller must abort
+     */
+    private boolean blockedByClaims(@NotNull Player player, @NotNull String configPath,
+                                    @NotNull Location location, @NotNull String messageKey,
+                                    @NotNull TagResolver... extraPlaceholders) {
+        if (!claimGuard.isActive()) {
+            return false;
+        }
+        if (!plugin.getConfig().getBoolean("griefprevention." + configPath, false)) {
+            return false;
+        }
+        if (player.hasPermission("easytp.admin.bypass-claims")) {
+            return false;
+        }
+        if (claimGuard.mayBuild(player, location)) {
+            return false;
+        }
+
+        TagResolver[] placeholders = new TagResolver[extraPlaceholders.length + 1];
+        placeholders[0] = ownerPlaceholder(claimGuard.claimAt(location));
+        System.arraycopy(extraPlaceholders, 0, placeholders, 1, extraPlaceholders.length);
+
+        DebugLog.log("claims", "debug.claims-denied", player.getName(), messageKey, describe(location));
+        MessageUtil.send(player, messageKey, placeholders);
+        return true;
+    }
+
+    /**
+     * Render the {@code <owner>} placeholder for a claim.
+     *
+     * @param claim the claim, or {@code null} when it could not be described
+     * @return the placeholder
+     */
+    @NotNull
+    private static TagResolver ownerPlaceholder(@Nullable ClaimGuard.ClaimRef claim) {
+        if (claim == null) {
+            // Component rather than unparsed text, so an operator who colours these two strings in
+            // the language file gets the colour instead of the tags.
+            return Placeholder.component("owner", MessageUtil.parseNoPrefix("claim-owner-unknown"));
+        }
+        if (claim.adminClaim() || claim.ownerName() == null) {
+            return Placeholder.component("owner", MessageUtil.parseNoPrefix("claim-owner-admin"));
+        }
+        return Placeholder.component("owner", Component.text(claim.ownerName()));
+    }
+
+    // endregion
+
     // region Random Teleport
 
     public void randomTeleport(@NotNull Player player) {
@@ -855,6 +941,15 @@ public class TeleportManager {
         if (!checkCooldown(requester, commandKey)) {
             return;
         }
+        // Both /tpa and /tphere act on the target, who is the player standing in the claim, so the
+        // same lookup answers both questions: may the requester reach into that land at all?
+        if (blockedByClaims(requester,
+                here ? "tphere.block-target-in-claim" : "tpa.block-target-in-claim",
+                target.getLocation(),
+                here ? "claim-tphere-denied" : "claim-tpa-denied",
+                Placeholder.unparsed("player", target.getName()))) {
+            return;
+        }
 
         int timeout = plugin.getConfig().getInt("tpa.timeout", 30);
         TeleportRequest request = new TeleportRequest(requester.getUniqueId(), target.getUniqueId(), here,
@@ -937,6 +1032,18 @@ public class TeleportManager {
         // Re-checked on accept as well: either player may have changed dimension since the request
         // was sent. The request is deliberately left pending so they can retry after moving.
         if (!checkCrossDimension(target, toTeleport.getWorld(), destinationPlayer.getWorld())) {
+            return;
+        }
+        // Re-checked on accept: the target may have walked into a claim, or the requester may have
+        // lost trust there, in the seconds between sending and accepting. The request is consumed
+        // here rather than left pending — the condition will not resolve itself by waiting.
+        if (blockedByClaims(requester,
+                request.here() ? "tphere.block-target-in-claim" : "tpa.block-target-in-claim",
+                target.getLocation(),
+                request.here() ? "claim-tphere-denied" : "claim-tpa-denied",
+                Placeholder.unparsed("player", target.getName()))) {
+            pendingRequests.remove(target.getUniqueId());
+            MessageUtil.send(target, "claim-accept-blocked");
             return;
         }
 

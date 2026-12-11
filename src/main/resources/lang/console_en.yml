@@ -65,6 +65,14 @@ console:
     structure-arrived: "[RTP Structure] %s -> %s at [%d, %d, %d] (%.1f blocks from player, safe spot %.1f blocks from structure)"
   rtp:
     chunk-load-failed: "%s: async chunk load failed: %s"
+  claims:
+    hook-enabled: "Hooked into GriefPrevention: %d claims, %d indexed cells, %d block clearance."
+    hook-disabled: "GriefPrevention claim integration disabled: %s"
+    index-skipped: "%d claims had an implausible extent (possible data corruption) and were skipped; they take no part in avoidance."
+    lookup-failed: "GriefPrevention claim lookup failed; claim restrictions will allow the action: %s"
+  debug:
+    claims-denied: "%s was denied by a claim for action '%s' at %s"
+    claims-index: "Claim index rebuilt: %d claims, %d cells, %d block clearance, refresh every %ds"
   debug:
     cooldown: "%s blocked on '%s': %ds of %ds remaining"
     dimension-denied: "%s denied '%s' in %s (allowed: %s)"

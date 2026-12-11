@@ -1,6 +1,7 @@
 package net.sakurain.mc.easytp.rtp;
 
 import net.sakurain.mc.easytp.EasyTPPlugin;
+import net.sakurain.mc.easytp.integration.ClaimGuard;
 import net.sakurain.mc.easytp.rtp.memory.RegionState;
 import net.sakurain.mc.easytp.rtp.memory.SpatialMemory;
 import net.sakurain.mc.easytp.rtp.pool.RtpCandidate;
@@ -50,6 +51,11 @@ public class RtpEngine {
     private final EasyTPPlugin plugin;
     private final DatabaseManager databaseManager;
     private final RtpScheduler scheduler;
+    /**
+     * Land-claim lookups. Consulted once per candidate from the async validation thread, which is
+     * why it answers from an immutable cell index rather than by walking the claim plugin.
+     */
+    private final ClaimGuard claimGuard;
     private final RtpStorage storage;
     private final Map<String, RtpPool> worldPools = new ConcurrentHashMap<>();
     // Config-derived state, swapped wholesale by reload().
@@ -73,6 +79,7 @@ public class RtpEngine {
     private final LongAdder statIdleSkips = new LongAdder();
     private final LongAdder statGenerated = new LongAdder();
     private final LongAdder statRejectedBorder = new LongAdder();
+    private final LongAdder statRejectedClaim = new LongAdder();
     private final LongAdder statRejectedMemory = new LongAdder();
     private final LongAdder statValidated = new LongAdder();
     private final LongAdder statUnsafe = new LongAdder();
@@ -97,10 +104,12 @@ public class RtpEngine {
     private volatile SearchParams params;
     private volatile boolean running = false;
 
-    public RtpEngine(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager, @NotNull RtpScheduler scheduler) {
+    public RtpEngine(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
+                     @NotNull RtpScheduler scheduler, @NotNull ClaimGuard claimGuard) {
         this.plugin = plugin;
         this.databaseManager = databaseManager;
         this.scheduler = scheduler;
+        this.claimGuard = claimGuard;
         this.params = SearchParams.fromConfig(plugin);
         this.storage = new RtpStorage(databaseManager);
         this.spatialMemory = new SpatialMemory(storage, params.spatialCellSize(), params.spatialMemoryMaxEntries());
@@ -326,6 +335,13 @@ public class RtpEngine {
         }
         int blockX = (int) Math.floor(location.x());
         int blockZ = (int) Math.floor(location.z());
+        // A pooled location can be claimed after it was validated — someone starts building there in
+        // the meantime. Discard it rather than putting it back, or the pool would keep handing out
+        // the same unusable spot.
+        if (claimGuard.isClaimedAt(world, blockX, blockZ)) {
+            statRejectedClaim.increment();
+            return null;
+        }
         if (!world.isChunkLoaded(blockX >> 4, blockZ >> 4)) {
             // Promote back to cold pool since the chunk unloaded.
             pool.addValidated(location, false);
@@ -345,6 +361,14 @@ public class RtpEngine {
         int blockZ = (int) Math.floor(location.z());
         int chunkX = blockX >> 4;
         int chunkZ = blockZ >> 4;
+
+        // Exact lookup, not the index: this is the last moment before the player actually moves,
+        // and the index may be up to refresh-seconds stale. One lookup per teleport costs nothing.
+        if (claimGuard.isClaimedExactly(world, blockX, blockZ)) {
+            statRejectedClaim.increment();
+            onFailure.run();
+            return;
+        }
 
         // Player-driven loads are never blocked by the in-flight cap, but they do count towards
         // it so the background preloader yields while a player is being served.
@@ -529,6 +553,14 @@ public class RtpEngine {
         RegionState memory = spatialMemory.getState(world, candidate.x(), candidate.z());
         if (memory.isUnsafe()) {
             statRejectedMemory.increment();
+            return;
+        }
+
+        // Claims come before the chunk load on purpose: this is an O(1) lookup in our own index,
+        // and rejecting here saves an asynchronous chunk load — often a terrain generation — for a
+        // location that would be thrown away anyway. It also means a claim never enters the pool.
+        if (claimGuard.isClaimedAt(world, candidate.x(), candidate.z())) {
+            statRejectedClaim.increment();
             return;
         }
 
@@ -933,9 +965,9 @@ public class RtpEngine {
         DebugLog.metric("rtp", "throttle: in-flight=%d/%d backpressureSkips=%d idleSkips=%d",
                 inFlightLoads.get(), params.maxInFlightLoads(),
                 statBackpressureSkips.sumThenReset(), statIdleSkips.sumThenReset());
-        DebugLog.metric("rtp", "pipeline: generated=%d borderRejected=%d memoryRejected=%d validated=%d unsafe=%d",
-                statGenerated.sumThenReset(), statRejectedBorder.sumThenReset(), statRejectedMemory.sumThenReset(),
-                statValidated.sumThenReset(), statUnsafe.sumThenReset());
+        DebugLog.metric("rtp", "pipeline: generated=%d borderRejected=%d claimRejected=%d memoryRejected=%d validated=%d unsafe=%d",
+                statGenerated.sumThenReset(), statRejectedBorder.sumThenReset(), statRejectedClaim.sumThenReset(),
+                statRejectedMemory.sumThenReset(), statValidated.sumThenReset(), statUnsafe.sumThenReset());
         DebugLog.metric("rtp", "serve: hot=%d cold=%d queued=%d queueRejected=%d waitTimeouts=%d staleFallbacks=%d",
                 statServedHot.sumThenReset(), statServedCold.sumThenReset(), statQueued.sumThenReset(),
                 statQueueRejected.sumThenReset(), statWaitTimeouts.sumThenReset(), statStaleFallbacks.sumThenReset());

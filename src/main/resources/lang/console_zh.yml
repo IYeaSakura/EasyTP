@@ -65,6 +65,14 @@ console:
     structure-arrived: "[RTP Structure] %s -> %s 位于 [%d, %d, %d]（距玩家 %.1f 格，安全点距结构 %.1f 格）"
   rtp:
     chunk-load-failed: "%s：异步区块加载失败：%s"
+  claims:
+    hook-enabled: "已接入 GriefPrevention：%d 个领地，索引 %d 个格子，避让距离 %d 格。"
+    hook-disabled: "未启用 GriefPrevention 领地联动：%s"
+    index-skipped: "有 %d 个领地的范围异常（可能是数据损坏），已跳过，不会参与避让。"
+    lookup-failed: "查询 GriefPrevention 领地失败，领地限制将放行：%s"
+  debug:
+    claims-denied: "%s 的操作 '%s' 因领地权限被拒绝，位置 %s"
+    claims-index: "已重建领地索引：%d 个领地，%d 个格子，避让 %d 格，刷新间隔 %d 秒"
   debug:
     cooldown: "%s 被 '%s' 的冷却拦截：剩余 %d 秒（共 %d 秒）"
     dimension-denied: "%s 使用 '%s' 被拒绝（所在维度 %s，允许：%s）"

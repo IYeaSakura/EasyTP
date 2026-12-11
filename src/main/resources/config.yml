@@ -225,6 +225,47 @@ tpa:
   # 请求的有效期（秒）
   timeout: 30
 
+# GriefPrevention 领地联动
+#
+# 未安装 GriefPrevention 时本节整体失效，插件照常运行，不会报错。
+# 拥有 easytp.admin.bypass-claims 权限（默认仅 OP）的玩家不受下列任何一条限制。
+#
+# 判定标准是"你有没有权限在这里建造"——自己的领地、被信任的领地、被授权建造的领地都算有权限。
+griefprevention:
+  # 总开关。设为 false 等同于未安装 GriefPrevention。
+  enabled: true
+
+  # 家（/sethome、/home，以及 /homelist GUI 里的"重置坐标"）
+  home:
+    # true  = 不能在自己没有权限的领地里设置家。
+    #         已经设好的家若之后被移除权限，传送时同样会被拒绝并提示——因为信任是会被撤销的，
+    #         而数据库里的坐标不会知道这件事。
+    # false = 完全不检查领地。
+    block-untrusted: true
+
+  # /tpa：目标玩家站在你没有权限的领地里时，拒绝这次请求。
+  # 关掉它意味着你可以请求传送到别人领地内的玩家身边。
+  tpa:
+    block-target-in-claim: false
+
+  # /tphere：目标玩家站在你没有权限的领地里时，拒绝这次请求。
+  # 关掉它意味着你可以把别人从他的领地里"拽"出来。
+  tphere:
+    block-target-in-claim: false
+
+  # 随机传送
+  rtp:
+    # true = 落点跳过所有领地（含管理员领地）。这是开销最小、收益最大的一条：
+    #        候选点在加载区块之前就被丢弃，不会为了一个注定要扔掉的位置去生成地形。
+    skip-claims: true
+    # 落点与领地边界的最小距离（格）。只在 skip-claims 为 true 时生效。
+    # 领地索引的格子边长是 32，因此实际避让距离最大可能达到 padding + 32。
+    padding: 32
+    # 领地索引的重建间隔（秒），最小 5。
+    # 新建的领地在最迟这个时间之后才会被 /rtp 避开；但真正传送前还有一次精确复核，
+    # 那一次不受这个间隔影响，所以不会把玩家送进刚圈好的地里。
+    refresh-seconds: 30
+
 # 全局传送表现
 teleport:
   # 延迟传送等待期间是否显示屏幕上的标题倒计时

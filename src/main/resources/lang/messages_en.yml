@@ -106,3 +106,11 @@ messages:
   migrate-dry-run: "<yellow>Dry run: nothing was written to the database."
   migrate-failed: "<red>The import failed. Check the server log."
   migrate-detail: "<gray>- <detail>"
+  # --- GriefPrevention claim integration ---
+  claim-sethome-denied: "<red>This land belongs to <yellow><owner></yellow>. You do not have permission to set a home here."
+  claim-home-revoked: "<red>Home <yellow><name></yellow> is inside <yellow><owner></yellow>'s claim and you no longer have permission there. Teleport cancelled."
+  claim-tpa-denied: "<red><yellow><player></yellow> is inside <yellow><owner></yellow>'s claim. You do not have permission to teleport there."
+  claim-tphere-denied: "<red><yellow><player></yellow> is inside <yellow><owner></yellow>'s claim. You do not have permission to bring them here."
+  claim-accept-blocked: "<red>This teleport request was cancelled because of claim permissions."
+  claim-owner-admin: "an administrative claim"
+  claim-owner-unknown: "an unknown claim"

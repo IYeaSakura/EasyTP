@@ -11,6 +11,10 @@ author: SakurainMC
 # 从不使用旧的 BukkitScheduler，因此同一个 JAR 可在 Paper、Purpur 与 Folia 上运行。
 folia-supported: true
 
+# 软依赖：让 GriefPrevention 先于本插件启用，领地联动才能在 onEnable 时一次绑定成功。
+# 用 softdepend 而不是 depend——没装 GriefPrevention 的服务器照样能用 EasyTP。
+softdepend: [GriefPrevention]
+
 commands:
   rtp:
     description: 传送到随机安全位置
@@ -131,6 +135,9 @@ permissions:
   easytp.admin.bypass-cooldown:
     description: 跳过传送冷却
     default: op
+  easytp.admin.bypass-claims:
+    description: 忽略 GriefPrevention 领地限制（/sethome、/home、/tpa、/tphere、/rtp）
+    default: op
   # 完整管理权限：一次性拿到全部子命令。
   # children 的方向是「父蕴含子」，所以这里列出的每个节点都会随 easytp.admin 一起授予。
   easytp.admin:
@@ -140,6 +147,7 @@ permissions:
       easytp.admin.access: true
       easytp.admin.reload: true
       easytp.admin.migrate: true
+      easytp.admin.bypass-claims: true
   # 命令级门禁：/easytp 在 plugin.yml 里挂的就是这个节点。
   # 它本身不授予任何子操作——单独授予它等于只解锁命令、什么都不让做。
   easytp.admin.access:

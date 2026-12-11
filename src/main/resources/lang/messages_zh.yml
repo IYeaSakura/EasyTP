@@ -105,3 +105,11 @@ messages:
   migrate-dry-run: "<yellow>试运行：没有向数据库写入任何数据。"
   migrate-failed: "<red>导入失败，请查看服务器日志。"
   migrate-detail: "<gray>- <detail>"
+  # --- GriefPrevention 领地联动 ---
+  claim-sethome-denied: "<red>这里属于 <yellow><owner></yellow> 的领地，你没有权限在这里设置家。"
+  claim-home-revoked: "<red>家 <yellow><name></yellow> 所在的位置属于 <yellow><owner></yellow> 的领地，你已没有权限，传送已取消。"
+  claim-tpa-denied: "<red><yellow><player></yellow> 位于 <yellow><owner></yellow> 的领地内，你没有权限传送到那里。"
+  claim-tphere-denied: "<red><yellow><player></yellow> 位于 <yellow><owner></yellow> 的领地内，你没有权限把他传送过来。"
+  claim-accept-blocked: "<red>该传送请求因领地权限被取消。"
+  claim-owner-admin: "管理员领地"
+  claim-owner-unknown: "未知领地"

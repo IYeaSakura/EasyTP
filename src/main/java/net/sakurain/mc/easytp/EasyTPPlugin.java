@@ -2,6 +2,8 @@ package net.sakurain.mc.easytp;
 
 import net.sakurain.mc.easytp.command.*;
 import net.sakurain.mc.easytp.gui.GuiListener;
+import net.sakurain.mc.easytp.integration.ClaimGuard;
+import net.sakurain.mc.easytp.integration.ClaimGuardFactory;
 import net.sakurain.mc.easytp.listener.PlayerListener;
 import net.sakurain.mc.easytp.manager.EssentialsMigrationManager;
 import net.sakurain.mc.easytp.manager.HubManager;
@@ -40,6 +42,7 @@ public class EasyTPPlugin extends JavaPlugin {
     private static EasyTPPlugin instance;
     private DatabaseManager databaseManager;
     private DbExecutor dbExecutor;
+    private ClaimGuard claimGuard;
     private RtpScheduler rtpScheduler;
     private RtpEngine rtpEngine;
     private TeleportManager teleportManager;
@@ -74,9 +77,13 @@ public class EasyTPPlugin extends JavaPlugin {
         // exists, so a queued task can never arrive before the table does.
         this.dbExecutor = new DbExecutor(this);
 
+        // Bound before the managers, because both of them consult it on their first use. When
+        // GriefPrevention is absent this is the no-op guard and nothing below changes behaviour.
+        this.claimGuard = ClaimGuardFactory.create(this);
+
         this.rtpScheduler = RtpScheduler.create(this);
-        this.rtpEngine = new RtpEngine(this, databaseManager, rtpScheduler);
-        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor);
+        this.rtpEngine = new RtpEngine(this, databaseManager, rtpScheduler, claimGuard);
+        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor, claimGuard);
         this.hubManager = new HubManager(this, databaseManager, dbExecutor, teleportManager);
         this.spawnManager = new SpawnManager(this, teleportManager);
         this.migrationManager = new EssentialsMigrationManager(this, dbExecutor);
@@ -100,6 +107,9 @@ public class EasyTPPlugin extends JavaPlugin {
     public void onDisable() {
         if (teleportManager != null) {
             teleportManager.shutdown();
+        }
+        if (claimGuard != null) {
+            claimGuard.shutdown();
         }
         if (rtpScheduler != null) {
             rtpScheduler.cancelAll();
@@ -252,6 +262,9 @@ public class EasyTPPlugin extends JavaPlugin {
         DebugLog.init(this);
         rtpEngine.reload();
         teleportManager.onConfigReload();
+        // Re-reads the claim switches and rebuilds the cell index, so a padding change applies to
+        // the next /rtp rather than to the next restart.
+        claimGuard.reload();
 
         List<String> restartRequired = detectRestartOnlyChanges();
         if (restartRequired.isEmpty()) {

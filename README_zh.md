@@ -132,6 +132,35 @@
 因此：若 `sethome` 不包含 `THE_END`，站在末地时无法修改家的坐标；若关闭了跨维度传送，
 即使能浏览列表，也无法从 GUI 传送到其他维度的家。
 
+### 领地联动（GriefPrevention）
+
+装了 GriefPrevention 的服务器可以让传送功能"尊重领地"，四条规则各自独立开关。
+没装 GriefPrevention 时整节自动失效，插件行为与之前完全一致。
+
+| 规则 | 配置项 | 默认 | 说明 |
+|---|---|---|---|
+| 家 | `griefprevention.home.block-untrusted` | **开** | 不能在自己没有权限的领地里 `/sethome`；已设好的家若之后失去权限，`/home` 会拒绝传送并说明是谁的领地 |
+| `/tpa` | `griefprevention.tpa.block-target-in-claim` | 关 | 目标玩家站在你没有权限的领地里时，拒绝请求 |
+| `/tphere` | `griefprevention.tphere.block-target-in-claim` | 关 | 同上——避免把别人从他的领地里"拽"出来 |
+| `/rtp` | `griefprevention.rtp.skip-claims` | **开** | 落点跳过所有领地（含管理员领地） |
+
+**判定标准**是"你有没有权限在这里建造"：自己的领地、被信任的领地、被授权建造的领地都算有权限。
+`/homelist` 的"重置坐标"与 `/sethome` 同规则；`/tpaccept` 时会再检查一次，因为请求发出到接受之间，
+信任可能已经被撤销。
+
+**`/rtp` 为什么几乎不花钱**：候选点在**加载区块之前**就被丢弃。落点判定用的是插件自己维护的粗网格索引
+（边长 32 格），一次查询就是一次二分查找，不碰 GriefPrevention 的数据结构，也不分配对象——因此可以放心地
+在异步校验线程里对每个候选点调用。索引默认每 30 秒重建一次（`griefprevention.rtp.refresh-seconds`），
+但**真正传送前还有一次精确复核**，所以刚圈好的地不会被误闯。
+
+**避让距离**：`griefprevention.rtp.padding`（默认 32 格）。受格子粒度影响，实际避让距离最大可能达到
+`padding + 32`。宁可多让一格，也不要把玩家丢进别人的工地。
+
+**出问题时的表现**：如果 GriefPrevention 的接口发生变化，插件会在控制台打一行警告，然后**放行**所有操作
+——领地限制失效，但传送功能不受影响。这比让所有人无法传送要好。
+
+**权限**：`easytp.admin.bypass-claims`（默认 `op`）跳过上述全部限制，管理员建主城时需要它。
+
 ### 本地化
 - **语言文件**：玩家可见文本位于 `lang/messages_en.yml` 和 `lang/messages_zh.yml`，由 `language` 设置选择。
 - **控制台日志**：控制台文本位于 `lang/console_en.yml` 和 `lang/console_zh.yml`，同样跟随 `language`。这两份文件**只从 JAR 读取**，不会复制到 `plugins/EasyTP/`——数据目录里的旧副本会静默掩盖新版本新增的键。
@@ -396,6 +425,13 @@ mvn clean package
 | `death.clickable-return.enabled` | `true` | 重生后提供一条可点击的返回死亡点提示（底层执行 `/back`） |
 | `tpa.enabled` | `true` | TPA 请求总开关 |
 | `tpa.timeout` | `30` | 待处理请求的过期秒数 |
+| `griefprevention.enabled` | `true` | 领地联动总开关；未安装 GriefPrevention 时自动失效 |
+| `griefprevention.home.block-untrusted` | `true` | 禁止在自己没有权限的领地设家/回家 |
+| `griefprevention.tpa.block-target-in-claim` | `false` | 目标在无权限领地内时拒绝 `/tpa` |
+| `griefprevention.tphere.block-target-in-claim` | `false` | 目标在无权限领地内时拒绝 `/tphere` |
+| `griefprevention.rtp.skip-claims` | `true` | `/rtp` 跳过所有领地 |
+| `griefprevention.rtp.padding` | `32` | 落点与领地边界的最小距离（格） |
+| `griefprevention.rtp.refresh-seconds` | `30` | 领地索引重建间隔（最小 5 秒） |
 | `teleport.show-title` | `true` | 屏幕标题倒计时 |
 | `teleport.allow-cross-dimension` | `true` | 是否允许把玩家送到其他维度 |
 | `dimensions.<command>` | 全部维度 | 该命令允许被使用的维度 |
@@ -439,6 +475,7 @@ mvn clean package
 | `easytp.command.sethub` | `op` | 使用 `/sethub` 创建或移动主城 |
 | `easytp.command.delhub` | `op` | 使用 `/delhub` 删除主城 |
 | `easytp.admin.bypass-cooldown` | `op` | 绕过所有传送冷却 |
+| `easytp.admin.bypass-claims` | `op` | 绕过 GriefPrevention 领地限制 |
 | `easytp.admin` | `op` | 完整管理权限：`/easytp` 的全部子命令 |
 | `easytp.admin.access` | `op` | 命令级门禁：能否使用 `/easytp` |
 | `easytp.admin.reload` | `op` | 使用 `/easytp reload` |

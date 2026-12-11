@@ -138,6 +138,39 @@ So with `sethome` excluding `THE_END`, a home cannot be relocated while you stan
 with `teleport.allow-cross-dimension: false` you cannot reach a home in another dimension from the
 GUI, even though you can still browse the list.
 
+### Claim Integration (GriefPrevention)
+
+Servers running GriefPrevention can make teleports respect land claims. Four rules, each with its
+own switch. Without GriefPrevention the whole section is inert and behaviour is unchanged.
+
+| Rule | Config key | Default | Effect |
+|---|---|---|---|
+| Homes | `griefprevention.home.block-untrusted` | **on** | `/sethome` is refused in a claim you have no rights in; a home that later loses your trust is refused at `/home` too, naming the owner |
+| `/tpa` | `griefprevention.tpa.block-target-in-claim` | off | Refuse when the target stands in a claim you have no rights in |
+| `/tphere` | `griefprevention.tphere.block-target-in-claim` | off | Same — stops pulling a player out of their own claim |
+| `/rtp` | `griefprevention.rtp.skip-claims` | **on** | Never land inside a claim (administrative claims included) |
+
+The test is **"may you build here"**: your own claim, a claim you are trusted in and a claim that
+granted you build permission all pass. The home GUI's *reset coordinates* follows the same rule as
+`/sethome`, and `/tpaccept` re-checks, because trust can be revoked between sending and accepting.
+
+**Why `/rtp` costs almost nothing.** Candidates are rejected **before the chunk is loaded**, so a
+doomed location never triggers terrain generation. The answer comes from the plugin's own coarse
+grid (32-block cells): one binary search, no allocation, no touch of GriefPrevention's structures —
+which is what makes it safe to call from the async validation thread for every candidate. The index
+is rebuilt every 30 seconds (`griefprevention.rtp.refresh-seconds`), and there is **one exact
+lookup immediately before the teleport**, so land claimed a moment ago is still respected.
+
+**Clearance.** `griefprevention.rtp.padding` (default 32 blocks). Because of the cell granularity the
+effective clearance can reach `padding + 32`; erring wide is preferable to dropping a player into
+someone's build.
+
+**When something breaks.** If GriefPrevention's API ever changes, the plugin logs one warning and
+then **allows** everything: the claim restrictions stop applying, but teleports keep working. That
+is a better failure mode than locking every player out of `/home`.
+
+**Permission.** `easytp.admin.bypass-claims` (default `op`) skips all of the above.
+
 ### Localization
 - **Language Files**: Player-facing text lives in `lang/messages_en.yml` and `lang/messages_zh.yml`, selected by the `language` setting.
 - **Console Logs**: Console text lives in `lang/console_en.yml` and `lang/console_zh.yml` and follows the same setting. These two files are read from the JAR only — they are not copied to `plugins/EasyTP/`, because a stale copy on disk would hide keys added by an update.
@@ -410,6 +443,13 @@ the generated `plugins/EasyTP/config.yml` mirrors it. Key settings:
 | `death.clickable-return.enabled` | `true` | Offer a clickable way back to the death spot after respawning (runs `/back`) |
 | `tpa.enabled` | `true` | Master switch for TPA requests |
 | `tpa.timeout` | `30` | Seconds before a pending request expires |
+| `griefprevention.enabled` | `true` | Master switch; inert when GriefPrevention is absent |
+| `griefprevention.home.block-untrusted` | `true` | Refuse setting or using a home in a claim you have no rights in |
+| `griefprevention.tpa.block-target-in-claim` | `false` | Refuse `/tpa` when the target is in an untrusted claim |
+| `griefprevention.tphere.block-target-in-claim` | `false` | Refuse `/tphere` when the target is in an untrusted claim |
+| `griefprevention.rtp.skip-claims` | `true` | `/rtp` skips every claim |
+| `griefprevention.rtp.padding` | `32` | Minimum clearance from a claim boundary, in blocks |
+| `griefprevention.rtp.refresh-seconds` | `30` | Claim index rebuild interval (minimum 5) |
 | `teleport.show-title` | `true` | On-screen title countdown |
 | `teleport.allow-cross-dimension` | `true` | Allow teleports that move a player to another dimension |
 | `dimensions.<command>` | all dimensions | Dimensions a command may be used from |
@@ -455,6 +495,7 @@ See [Admin Commands](#admin-commands) for `/easytp reload`.
 | `easytp.command.sethub` | `op` | Create or move a main city with `/sethub` |
 | `easytp.command.delhub` | `op` | Delete a main city with `/delhub` |
 | `easytp.admin.bypass-cooldown` | `op` | Bypass all teleport cooldowns |
+| `easytp.admin.bypass-claims` | `op` | Bypass GriefPrevention claim restrictions |
 | `easytp.admin` | `op` | The full administrator set: everything `/easytp` can do |
 | `easytp.admin.access` | `op` | The command-level gate: use `/easytp` at all |
 | `easytp.admin.reload` | `op` | Use `/easytp reload` |
