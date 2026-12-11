@@ -309,6 +309,63 @@ public class DatabaseManager {
                             updated_at INTEGER NOT NULL
                         )
                         """);
+
+                // Purchased home slots. Only the purchases are stored; the effective limit is
+                // base + purchased, capped by configuration, so changing the base in config.yml
+                // takes effect for everyone instead of freezing today's numbers in the table.
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_home_slots (
+                            player_uuid TEXT PRIMARY KEY,
+                            purchased INTEGER NOT NULL DEFAULT 0,
+                            updated_at INTEGER NOT NULL
+                        )
+                        """);
+
+                // World landmarks. The name is unique server-wide (COLLATE NOCASE) because
+                // /swarp <name> resolves without asking whose landmark is meant.
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_landmarks (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            owner_uuid TEXT NOT NULL,
+                            owner_name TEXT,
+                            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                            world TEXT NOT NULL,
+                            x REAL NOT NULL,
+                            y REAL NOT NULL,
+                            z REAL NOT NULL,
+                            yaw REAL NOT NULL DEFAULT 0,
+                            pitch REAL NOT NULL DEFAULT 0,
+                            icon TEXT,
+                            lore1 TEXT,
+                            lore2 TEXT,
+                            lore3 TEXT,
+                            price REAL NOT NULL DEFAULT 0,
+                            heat REAL NOT NULL DEFAULT 0,
+                            created_at INTEGER NOT NULL,
+                            updated_at INTEGER NOT NULL
+                        )
+                        """);
+                statement.execute("CREATE INDEX IF NOT EXISTS idx_landmarks_owner ON easytp_landmarks(owner_uuid)");
+                statement.execute("CREATE INDEX IF NOT EXISTS idx_landmarks_heat ON easytp_landmarks(heat DESC)");
+
+                // Per-player daily heat budget. Keyed by player and day, so a player may spend the
+                // 100 points on one landmark or spread them over several.
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_landmark_heat (
+                            player_uuid TEXT NOT NULL,
+                            day TEXT NOT NULL,
+                            contributed INTEGER NOT NULL DEFAULT 0,
+                            PRIMARY KEY (player_uuid, day)
+                        )
+                        """);
+
+                // Small key/value store: currently only the last day the heat decay was applied.
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_meta (
+                            meta_key TEXT PRIMARY KEY,
+                            meta_value TEXT NOT NULL
+                        )
+                        """);
             }
         });
     }

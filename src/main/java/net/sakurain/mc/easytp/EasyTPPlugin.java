@@ -1,17 +1,28 @@
 package net.sakurain.mc.easytp;
 
 import net.sakurain.mc.easytp.command.*;
+import net.sakurain.mc.easytp.economy.EconomyBridge;
+import net.sakurain.mc.easytp.economy.EconomyBridgeFactory;
 import net.sakurain.mc.easytp.gui.GuiListener;
+import net.sakurain.mc.easytp.gui.LandmarkEditGui;
+import net.sakurain.mc.easytp.gui.LandmarkGuiListener;
+import net.sakurain.mc.easytp.gui.LandmarkListGui;
 import net.sakurain.mc.easytp.integration.ClaimGuard;
 import net.sakurain.mc.easytp.integration.ClaimGuardFactory;
 import net.sakurain.mc.easytp.listener.PlayerListener;
 import net.sakurain.mc.easytp.manager.EssentialsMigrationManager;
+import net.sakurain.mc.easytp.manager.HomeSlotManager;
 import net.sakurain.mc.easytp.manager.HubManager;
+import net.sakurain.mc.easytp.manager.LandmarkManager;
 import net.sakurain.mc.easytp.manager.SpawnManager;
 import net.sakurain.mc.easytp.manager.TeleportManager;
 import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
+import net.sakurain.mc.easytp.storage.HomeSlotRepository;
+import net.sakurain.mc.easytp.storage.LandmarkHeatRepository;
+import net.sakurain.mc.easytp.storage.LandmarkRepository;
+import net.sakurain.mc.easytp.storage.MetaRepository;
 import net.sakurain.mc.easytp.util.ConsoleLog;
 import net.sakurain.mc.easytp.util.DbExecutor;
 import net.sakurain.mc.easytp.util.DebugLog;
@@ -50,6 +61,10 @@ public class EasyTPPlugin extends JavaPlugin {
     private SpawnManager spawnManager;
     private EssentialsMigrationManager migrationManager;
     private GuiListener guiListener;
+    private EconomyBridge economy;
+    private HomeSlotManager homeSlotManager;
+    private LandmarkManager landmarkManager;
+    private LandmarkGuiListener landmarkGuiListener;
 
     // Snapshot of the settings read only during onEnable, used to report them after a reload.
     private final Map<String, Boolean> startupCommandClassState = new HashMap<>();
@@ -81,13 +96,32 @@ public class EasyTPPlugin extends JavaPlugin {
         // GriefPrevention is absent this is the no-op guard and nothing below changes behaviour.
         this.claimGuard = ClaimGuardFactory.create(this);
 
+        // The economy backend is resolved once, at enable: which plugin owns the money cannot change
+        // while the server runs, and re-resolving it on /easytp reload would silently move every
+        // balance to a different store mid-session.
+        this.economy = EconomyBridgeFactory.create(this);
+
+        this.homeSlotManager = new HomeSlotManager(this, new HomeSlotRepository(databaseManager),
+                dbExecutor, economy);
+        this.homeSlotManager.reload();
+
         this.rtpScheduler = RtpScheduler.create(this);
         this.rtpEngine = new RtpEngine(this, databaseManager, rtpScheduler, claimGuard);
-        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor, claimGuard);
+        this.teleportManager = new TeleportManager(this, databaseManager, rtpEngine, dbExecutor,
+                claimGuard, homeSlotManager);
         this.hubManager = new HubManager(this, databaseManager, dbExecutor, teleportManager);
         this.spawnManager = new SpawnManager(this, teleportManager);
         this.migrationManager = new EssentialsMigrationManager(this, dbExecutor);
         this.guiListener = new GuiListener(this, teleportManager);
+
+        this.landmarkManager = new LandmarkManager(this,
+                new LandmarkRepository(databaseManager),
+                new LandmarkHeatRepository(databaseManager),
+                new MetaRepository(databaseManager),
+                dbExecutor, economy, claimGuard, teleportManager,
+                new LandmarkListGui(this), new LandmarkEditGui(this));
+        this.landmarkManager.reload();
+        this.landmarkGuiListener = new LandmarkGuiListener(this, landmarkManager);
 
         // The main cities are read into the cache before any command is registered: a player who
         // types /hub in the first second after the server started must not be told that the main
@@ -97,8 +131,9 @@ public class EasyTPPlugin extends JavaPlugin {
         rtpEngine.start();
 
         registerCommands();
-        getServer().getPluginManager().registerEvents(new PlayerListener(teleportManager), this);
+        getServer().getPluginManager().registerEvents(new PlayerListener(teleportManager, homeSlotManager), this);
         getServer().getPluginManager().registerEvents(guiListener, this);
+        getServer().getPluginManager().registerEvents(landmarkGuiListener, this);
 
         ConsoleLog.info("lifecycle.enabled", getServer().getName(), getServer().getVersion());
     }
@@ -107,6 +142,9 @@ public class EasyTPPlugin extends JavaPlugin {
     public void onDisable() {
         if (teleportManager != null) {
             teleportManager.shutdown();
+        }
+        if (landmarkManager != null) {
+            landmarkManager.shutdown();
         }
         if (claimGuard != null) {
             claimGuard.shutdown();
@@ -212,6 +250,12 @@ public class EasyTPPlugin extends JavaPlugin {
                 setExecutor("delhub", new DelHubCommand(hubManager));
             }
             case SPAWN -> setExecutor("spawn", new SpawnCommand(spawnManager));
+            case BUY_HOME -> setExecutor("buyhome", new BuyHomeCommand(homeSlotManager));
+            case SWARP -> {
+                SwarpCommand command = new SwarpCommand(landmarkManager);
+                setExecutor("swarp", command);
+                setTabCompleter("swarp", new SwarpTabCompleter(landmarkManager));
+            }
         }
     }
 
@@ -262,6 +306,8 @@ public class EasyTPPlugin extends JavaPlugin {
         DebugLog.init(this);
         rtpEngine.reload();
         teleportManager.onConfigReload();
+        homeSlotManager.reload();
+        landmarkManager.reload();
         // Re-reads the claim switches and rebuilds the cell index, so a padding change applies to
         // the next /rtp rather than to the next restart.
         claimGuard.reload();
@@ -351,5 +397,25 @@ public class EasyTPPlugin extends JavaPlugin {
 
     public GuiListener getGuiListener() {
         return guiListener;
+    }
+
+    /**
+     * The economy backend the paid features charge against.
+     *
+     * @return the bridge, never {@code null}; inactive when no economy is available
+     */
+    @NotNull
+    public EconomyBridge getEconomy() {
+        return economy;
+    }
+
+    @NotNull
+    public HomeSlotManager getHomeSlotManager() {
+        return homeSlotManager;
+    }
+
+    @NotNull
+    public LandmarkManager getLandmarkManager() {
+        return landmarkManager;
     }
 }

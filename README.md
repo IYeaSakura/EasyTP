@@ -49,6 +49,28 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Multiple Homes**: Configurable maximum number of homes per player.
 - **Persistent Storage**: Homes are stored in a built-in SQLite database (`plugins/EasyTP/data.db`). An existing `homes.yml` is imported on first start and renamed to `homes.yml.migrated`.
 
+### Buying Home Slots
+- **/buyhome [count]**: Buy extra home slots with the server currency; without an argument it shows the current limit, the next price and how many are left.
+- **Emerald button in /homelist**: the same feature as a GUI button, left-click buys one.
+- **Price ladder**: `home.slots.first-price` is the price of the first slot and `home.slots.formula` decides how it grows. The formula is a linear expression in `x`, the previous price:
+  - `x` (default) never grows; `1.5x` multiplies by 1.5; `1.1x+50` multiplies and adds 50; `x+50` adds a flat 50; `250` is a constant.
+  - Results round to whole units and never go below zero. A malformed formula is reported in the console and replaced by `x`.
+- **Where the limit comes from**: `base + purchased`, capped by `home.slots.max`. Only the number of purchases is stored, so changing the base in the config applies to everyone immediately.
+- **Nobody pays for nothing**: money is taken first, then the database decides how many slots are actually granted inside a transaction, and anything not granted is refunded.
+
+### World Landmarks (/swarp)
+- **/swarp**: open the landmark list, hottest first. Left-click teleports, right-click edits (your own), shift + right-click deletes.
+- **/swarp create <name>**: create a landmark where you stand for `swarp.create-cost` (20000 by default). It **must be inside your own claim** — ownership, not trust or build permission, because a landmark invites the whole server in.
+- **/swarp edit <name>**: icon (picked from your inventory, never consumed), three description lines, teleport fee, buying heat, delete.
+- **Fees**: `/swarp price <name> <amount>` sets the per-teleport fee (0 = free). It is charged to the traveller and paid to the owner **on arrival**, so a cancelled countdown costs nothing.
+- **Heat**:
+  - Every successful visit by someone else gives the landmark +10 heat (`swarp.heat.per-teleport`).
+  - Each player may contribute at most 100 points per day (`swarp.heat.daily-per-player`), to one landmark or spread over several.
+  - Owners travelling to their own landmark contribute nothing (`swarp.heat.owner-contributes`).
+  - Heat decays once a day by `swarp.heat.decay-percent` (5% by default) after `swarp.heat.decay-hour`; if the server is offline then, it happens on the next start.
+  - Heat can also be bought: `swarp.heat.buy-price-per-100` (1000 per 100 heat by default), via `/swarp buyheat <name> <heat>`, in multiples of 100.
+- **Why it works this way**: creating costs money (no spam), heat only comes from other players (no self-farming) and decays daily (the ranking turns over). The list is a record of where people actually go.
+
 ### Migrating From EssentialsX
 - **/easytp migrate-essentials [dry-run]**: Import the homes of an EssentialsX installation into EasyTP (permission `easytp.admin.migrate`, default `op`). Works from the console too.
 - **Administrators Only**: The whole `/easytp` command is gated by `easytp.admin.access` (default `op`). A player without it neither sees the command nor gets to run it — the data import included.
@@ -398,7 +420,9 @@ All configuration is located in `plugins/EasyTP/config.yml`.
 | `database` | SQLite file name |
 | `commands` | Per-class switches and per-command cooldown / delay |
 | `rtp` | Spiral sampling, spatial memory, preload pool, safety options |
-| `home` | Maximum homes per player |
+| `home` | Maximum homes per player and the price ladder for buying more |
+| `economy` | Economy backend (Vault or EasyEconomy's built-in) |
+| `swarp` | World landmarks: create cost, per-player cap, heat and decay |
 | `hub` | Default name of the main city |
 | `tpa` | TPA switch and request timeout |
 | `effects` | Particles and sounds |
@@ -482,6 +506,10 @@ Messages are **not** stored in `config.yml`; they live in the language files des
 | `/hub [name]` | `easytp.command.hub` | `true` | Teleport to a main city (defaults to `main`) |
 | `/hubs` | `easytp.command.hubs` | `true` | List every main city |
 | `/spawn` | `easytp.command.spawn` | `true` | Teleport to the spawn point of your current world |
+| `/buyhome [count]` | `easytp.command.buyhome` | `true` | Buy extra home slots with currency |
+| `/swarp [name]` | `easytp.command.swarp` | `true` | Open the landmark list, or teleport to a landmark |
+| `/swarp create/edit/delete/lore/price/buyheat` | `easytp.command.swarp` | `true` | Create, edit or delete a landmark; set its description/price; buy heat |
+| `/swarp ...` (any landmark) | `easytp.command.swarp.admin` | `op` | Bypass the ownership check and creation cost |
 
 > `/rtp structure <structure>` is **deprecated and disabled by default**. It can be re-enabled with
 > `rtp.structure.enabled: true` and is planned for removal.

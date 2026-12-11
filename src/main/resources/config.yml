@@ -96,6 +96,18 @@ commands:
     delay: 3
     world: ""
 
+  # --- 命令组：购买家上限（/buyhome）---
+  buyhome:
+    enable: true
+    cooldown: 0
+
+  # --- 命令组：世界地标（/swarp）---
+  # 创建、编辑本身不传送，所以 cooldown / delay 只作用于 /swarp <name> 的传送。
+  swarp:
+    enable: true
+    cooldown: 0
+    delay: 3
+
 rtp:
   enabled: true
   # 每次 /rtp 请求输出一行日志，记录耗时与对服务端的开销：搜索耗时与总耗时、进程 CPU
@@ -188,10 +200,74 @@ rtp:
 
 # 家设置
 home:
-  # 每位玩家的家数量上限（全局值）
-  # 注意：目前不支持按权限分级（如 easytp.max-homes.10）。想让建筑组多几个家，
-  # 只能整服一起调高。该功能已评估，暂缓。
+  # 每位玩家的家数量上限。
+  # 启用下面的 home.slots 后，这一项只作为「初始上限」的默认值；
+  # 关闭 home.slots.enabled 时，它就是所有玩家的固定上限。
   max-homes: 5
+
+  # 用货币购买额外的家上限（/buyhome，以及 /homelist 里的绿宝石按钮）。
+  slots:
+    # 关闭后 /buyhome 会提示功能未开启，家上限回到 home.max-homes。
+    enabled: true
+    # 初始上限。不填则沿用 home.max-homes。
+    base: 5
+    # 购买能达到的最大上限。base 与 max 之差就是可购买的次数。
+    max: 60
+    # 购买第一个额外上限的价格。
+    first-price: 100
+    # 价格递推公式，x 代表「上一次的价格」，只支持一元一次式：
+    #   x        不增长（默认）：100、100、100……
+    #   1.5x     每次是上次的 1.5 倍：100、150、225……
+    #   1.1x+50  每次是上次的 1.1 倍再加 50：100、160、226……
+    #   x+50     每次固定加 50：100、150、200……
+    #   250      固定价，忽略 first-price
+    # 结果四舍五入到整数。填错会在控制台报警并退回 x。
+    formula: "x"
+
+# 经济接入
+#
+# 购买家上限、创建地标、购买热度都通过这里扣钱。
+economy:
+  # AUTO        优先使用 Vault 背后的真实经济插件（XConomy、EssentialsX、CMI…）；
+  #             没有时改用 EasyEconomy 内置货币；再没有就退回 Vault 自带的兜底经济。
+  # VAULT       只用 Vault。
+  # EASYECONOMY 只用 EasyEconomy 内置货币，即使 Vault 可用。
+  # NONE        不接入经济，所有付费功能直接禁用。
+  #
+  # 注意：AUTO 会跳过「Vault 自带兜底经济」去优先选 EasyEconomy 的内置货币，
+  # 因为两者是两套互不相通的余额表——一个扣钱、另一个显示，玩家一周后才会发现对不上。
+  provider: AUTO
+
+# 世界地标（/swarp）
+#
+# 地标是玩家自己的传送点，按「热度」排序展示。热度只能由别人传送过来产生，
+# 每个玩家每天最多贡献 100 点，且每天衰减一次——所以榜单是玩家用脚投票的结果，
+# 而不是花钱买来的。
+swarp:
+  enabled: true
+  # 创建一个地标的费用（一次性，不退还）。
+  create-cost: 20000
+  # 每位玩家最多拥有几个地标
+  max-per-player: 5
+  # 是否要求地标必须建在自己的领地上。
+  # 注意判定的是「所有者」，仅有建造权限或被信任都不算——地标会把全服玩家传送进来。
+  # 未安装 GriefPrevention 时这一项自动失效（没有领地可判定）。
+  require-own-claim: true
+  # 介绍行（lore1~lore3）每行的最大字符数，防止过长的标签撑爆物品提示
+  lore-max-length: 32
+  heat:
+    # 每成功传送一次，目的地获得的热度
+    per-teleport: 10
+    # 每个玩家每天最多贡献的热度总量（可给同一个地标，也可分散给多个）
+    daily-per-player: 100
+    # 地标热度每天衰减的百分比
+    decay-percent: 5
+    # 每天几点之后执行衰减（0-23）。服务器在该时刻离线时会顺延到下次启动。
+    decay-hour: 4
+    # 每 100 点热度的售价
+    buy-price-per-100: 1000
+    # 地标所有者传送到自己的地标时是否也贡献热度（默认否，防止自己刷自己的榜）
+    owner-contributes: false
 
 # 主城设置
 hub:
@@ -307,6 +383,8 @@ dimensions:
   sethub: [OVERWORLD, NETHER, THE_END]
   delhub: [OVERWORLD, NETHER, THE_END]
   spawn: [OVERWORLD, NETHER, THE_END]
+  # 地标的创建与传送都受这一项限制：不允许在某个维度创建，也就不可能传送到那里。
+  swarp: [OVERWORLD, NETHER, THE_END]
 
 # 传送的视觉与音效
 effects:

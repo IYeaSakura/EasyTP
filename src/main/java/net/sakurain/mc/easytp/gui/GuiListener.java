@@ -160,6 +160,10 @@ public class GuiListener implements Listener {
         } else if (HomeIcon.hasAction(plugin, clicked, "next_page")) {
             int current = playerPage.getOrDefault(player.getUniqueId(), 0);
             refreshHomeListAtPage(player, current + 1);
+        } else if (HomeIcon.hasAction(plugin, clicked, "buy_home")) {
+            // The purchase is asynchronous; the list is redrawn when the player closes the GUI or
+            // reopens it, and the chat line reports the new limit either way.
+            plugin.getHomeSlotManager().purchase(player, 1);
         } else if (HomeIcon.hasAction(plugin, clicked, "close")) {
             player.closeInventory();
         }

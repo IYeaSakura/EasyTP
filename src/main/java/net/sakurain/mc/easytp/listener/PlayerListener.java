@@ -1,5 +1,6 @@
 package net.sakurain.mc.easytp.listener;
 
+import net.sakurain.mc.easytp.manager.HomeSlotManager;
 import net.sakurain.mc.easytp.manager.TeleportManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -19,9 +20,11 @@ import org.jetbrains.annotations.NotNull;
 public class PlayerListener implements Listener {
 
     private final TeleportManager teleportManager;
+    private final HomeSlotManager homeSlotManager;
 
-    public PlayerListener(@NotNull TeleportManager teleportManager) {
+    public PlayerListener(@NotNull TeleportManager teleportManager, @NotNull HomeSlotManager homeSlotManager) {
         this.teleportManager = teleportManager;
+        this.homeSlotManager = homeSlotManager;
     }
 
     /**
@@ -33,6 +36,9 @@ public class PlayerListener implements Listener {
     @EventHandler
     public void onPlayerJoin(@NotNull PlayerJoinEvent event) {
         teleportManager.refreshHomeNames(event.getPlayer().getUniqueId());
+        // Same reason: /sethome asks for the home limit on the region thread, and a cache miss would
+        // make the first attempt after a join see the base limit instead of the purchased one.
+        homeSlotManager.load(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -89,5 +95,6 @@ public class PlayerListener implements Listener {
         teleportManager.cancelPendingTeleport(event.getPlayer(), false);
         teleportManager.forgetHomeNames(event.getPlayer().getUniqueId());
         teleportManager.forgetBackHistory(event.getPlayer().getUniqueId());
+        homeSlotManager.forget(event.getPlayer().getUniqueId());
     }
 }

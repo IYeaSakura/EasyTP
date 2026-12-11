@@ -13,7 +13,9 @@ folia-supported: true
 
 # 软依赖：让 GriefPrevention 先于本插件启用，领地联动才能在 onEnable 时一次绑定成功。
 # 用 softdepend 而不是 depend——没装 GriefPrevention 的服务器照样能用 EasyTP。
-softdepend: [GriefPrevention]
+# Vault / EasyEconomy 同理：经济功能是可选增强，缺了任何一个插件都仍然能启动，
+# 只是购买类功能会给出"未接入经济"的提示。
+softdepend: [GriefPrevention, Vault, EasyEconomy]
 
 commands:
   rtp:
@@ -77,6 +79,14 @@ commands:
     description: 传送到出生点
     usage: /spawn
     permission: easytp.command.spawn
+  buyhome:
+    description: 用货币购买额外的家上限
+    usage: /buyhome [数量]
+    permission: easytp.command.buyhome
+  swarp:
+    description: 世界地标：创建、传送与维护
+    usage: /swarp [name|create|edit|delete|lore|price|buyheat|help]
+    permission: easytp.command.swarp
   easytp:
     description: EasyTP 管理命令
     usage: /easytp reload | /easytp migrate-essentials [dry-run]
@@ -132,6 +142,17 @@ permissions:
   easytp.command.spawn:
     description: 使用 /spawn
     default: true
+  easytp.command.buyhome:
+    description: 使用 /buyhome 购买家上限
+    default: true
+  easytp.command.swarp:
+    description: 使用 /swarp 系列命令
+    default: true
+  easytp.command.swarp.admin:
+    description: 无视地标的所有者限制与创建费用（可编辑/删除任意地标）
+    default: op
+    children:
+      easytp.command.swarp: true
   easytp.admin.bypass-cooldown:
     description: 跳过传送冷却
     default: op
@@ -148,6 +169,7 @@ permissions:
       easytp.admin.reload: true
       easytp.admin.migrate: true
       easytp.admin.bypass-claims: true
+      easytp.command.swarp.admin: true
   # 命令级门禁：/easytp 在 plugin.yml 里挂的就是这个节点。
   # 它本身不授予任何子操作——单独授予它等于只解锁命令、什么都不让做。
   easytp.admin.access:

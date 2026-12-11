@@ -48,11 +48,49 @@ public class HomeListGui {
 
         // Bottom row controls
         inventory.setItem(GUI_SIZE - 9, createNavButton(Material.ARROW, "home-gui-prev-page", "prev_page", safePage > 0));
+        inventory.setItem(GUI_SIZE - 7, createBuyButton(player));
         inventory.setItem(GUI_SIZE - 5, createNavButton(Material.BARRIER, "home-gui-close", "close", true));
         inventory.setItem(GUI_SIZE - 1, createNavButton(Material.ARROW, "home-gui-next-page", "next_page", safePage < totalPages - 1));
 
         player.openInventory(inventory);
         GuiListener.setPage(player.getUniqueId(), safePage);
+    }
+
+    /**
+     * The "buy one more slot" button.
+     *
+     * <p>Shown even when the ladder is exhausted or the economy is off: hiding it would leave a
+     * player wondering whether the feature exists at all, and the click explains which of the two it
+     * is.</p>
+     */
+    @NotNull
+    private org.bukkit.inventory.ItemStack createBuyButton(@NotNull Player player) {
+        net.sakurain.mc.easytp.manager.HomeSlotManager slots = plugin.getHomeSlotManager();
+        int limit = slots.limitFor(player.getUniqueId());
+        long price = slots.nextPrice(player.getUniqueId());
+        int remaining = slots.remaining(player.getUniqueId());
+
+        java.util.List<Component> lore = new java.util.ArrayList<>();
+        lore.add(MessageUtil.parseNoPrefix("home-gui-buy-current",
+                net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
+                        "current", String.valueOf(limit))));
+        if (!slots.isEnabled()) {
+            lore.add(MessageUtil.parseNoPrefix("home-gui-buy-disabled"));
+        } else if (remaining <= 0) {
+            lore.add(MessageUtil.parseNoPrefix("home-gui-buy-maxed"));
+        } else if (price < 0) {
+            lore.add(MessageUtil.parseNoPrefix("home-gui-buy-loading"));
+        } else {
+            lore.add(MessageUtil.parseNoPrefix("home-gui-buy-price",
+                    net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
+                            "price", plugin.getEconomy().format(price)),
+                    net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
+                            "currency", plugin.getEconomy().currencyName())));
+            lore.add(MessageUtil.parseNoPrefix("home-gui-buy-hint"));
+        }
+        return HomeIcon.createControl(plugin, Material.EMERALD,
+                MessageUtil.parseNoPrefix("home-gui-buy"), lore,
+                HomeIcon.GUI_TYPE_LIST, "buy_home");
     }
 
     @NotNull

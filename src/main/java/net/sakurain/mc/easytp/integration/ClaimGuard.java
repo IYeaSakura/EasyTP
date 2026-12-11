@@ -74,6 +74,23 @@ public interface ClaimGuard {
     boolean mayBuild(@NotNull Player player, @NotNull Location location);
 
     /**
+     * Whether {@code player} <em>owns</em> the claim covering {@code location}.
+     *
+     * <p>Stricter than {@link #mayBuild} on purpose: being trusted in a claim, or holding a build
+     * permission there, is enough to place a block but not enough to plant a public teleport point
+     * inside somebody else's base. Only the owner answers {@code true}.</p>
+     *
+     * <p>Unclaimed land answers {@code false} — there is no claim to own. An inactive guard answers
+     * {@code true}, because with no claim plugin installed there is no ownership concept to violate
+     * and the feature would otherwise be unusable.</p>
+     *
+     * @param player   the player
+     * @param location the location
+     * @return {@code true} when the player owns the claim covering that location
+     */
+    boolean isClaimOwner(@NotNull Player player, @NotNull Location location);
+
+    /**
      * Describe the claim covering {@code location}, for messages.
      *
      * @param location the location

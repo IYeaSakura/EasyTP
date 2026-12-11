@@ -42,7 +42,18 @@ public enum CommandClass {
     HUB("hub", List.of("hub", "sethub", "hubs", "delhub")),
 
     /** The world spawn: {@code /spawn}. */
-    SPAWN("spawn", List.of("spawn"));
+    SPAWN("spawn", List.of("spawn")),
+
+    /**
+     * Paid home slots: {@code /buyhome}.
+     *
+     * <p>Its own class rather than part of {@link #HOME}, because an operator may well want homes
+     * without an economy, and disabling it must not take {@code /home} down with it.</p>
+     */
+    BUY_HOME("buyhome", List.of("buyhome")),
+
+    /** World landmarks: {@code /swarp} and its subcommands. */
+    SWARP("swarp", List.of("swarp"));
 
     private final String configKey;
     private final List<String> commands;

@@ -39,6 +39,15 @@ public final class NoopClaimGuard implements ClaimGuard {
         return true;
     }
 
+    /**
+     * Permissive by design: with no claim plugin there is no ownership to check, and answering
+     * {@code false} would silently disable every feature that requires owning a claim.
+     */
+    @Override
+    public boolean isClaimOwner(@NotNull Player player, @NotNull Location location) {
+        return true;
+    }
+
     @Override
     @Nullable
     public ClaimRef claimAt(@NotNull Location location) {

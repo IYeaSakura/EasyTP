@@ -67,6 +67,11 @@ public class TeleportManager {
      */
     private final ClaimGuard claimGuard;
     /**
+     * How many homes a player may have. Reads a cache, never the database, because
+     * {@code /sethome} asks on the region thread.
+     */
+    private final HomeSlotManager homeSlotManager;
+    /**
      * Last known home names per player, serving tab completion without a query.
      *
      * <p>Tab completion runs on the region thread and must answer immediately, so it cannot wait for
@@ -114,13 +119,14 @@ public class TeleportManager {
 
     public TeleportManager(@NotNull EasyTPPlugin plugin, @NotNull DatabaseManager databaseManager,
                            @NotNull RtpEngine rtpEngine, @NotNull DbExecutor dbExecutor,
-                           @NotNull ClaimGuard claimGuard) {
+                           @NotNull ClaimGuard claimGuard, @NotNull HomeSlotManager homeSlotManager) {
         this.plugin = plugin;
         this.databaseManager = databaseManager;
         this.homeRepository = new HomeRepository(databaseManager);
         this.rtpEngine = rtpEngine;
         this.dbExecutor = dbExecutor;
         this.claimGuard = claimGuard;
+        this.homeSlotManager = homeSlotManager;
     }
 
     public void shutdown() {
@@ -512,8 +518,14 @@ public class TeleportManager {
         });
     }
 
+    /**
+     * The player's home limit: the configured base plus whatever they bought, capped.
+     *
+     * <p>Delegated rather than read from config, because {@code home.max-homes} is only the base now
+     * and the purchased count lives in the database.</p>
+     */
     private int getMaxHomes(@NotNull Player player) {
-        return plugin.getConfig().getInt("home.max-homes", 5);
+        return homeSlotManager.limitFor(player.getUniqueId());
     }
 
     private boolean isValidHomeName(@NotNull String name) {

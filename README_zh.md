@@ -49,6 +49,28 @@
 - **多个家**：可配置每位玩家最多可设置的家数量。
 - **持久化存储**：家存储在内置 SQLite 数据库（`plugins/EasyTP/data.db`）中。首次启动会导入已有的 `homes.yml` 并重命名为 `homes.yml.migrated`。
 
+### 购买家上限
+- **/buyhome [数量]**：用服务器货币购买额外的家上限；不带参数时显示当前上限、下一个价格和剩余可购买次数。
+- **/homelist 里的绿宝石按钮**：同一个功能的图形入口，左键买 1 个。
+- **阶梯价格**：`home.slots.first-price` 是第一个的价格，`home.slots.formula` 决定之后怎么涨。公式只支持一元一次式，`x` 代表上一次的价格：
+  - `x`（默认）不涨；`1.5x` 每次 1.5 倍；`1.1x+50` 每次 1.1 倍再加 50；`x+50` 每次加 50；`250` 固定价。
+  - 结果四舍五入到整数，最低 0。写错会在控制台报警并退回 `x`。
+- **上限来源**：`base + 已购买`，再被 `home.slots.max` 截断。数据库只存"买了几个"，不存结果——所以改配置对所有人立即生效。
+- **钱不会白花**：扣款先于写库；写库时由事务判定真正给了几个，没给够的部分自动退回。
+
+### 世界地标（/swarp）
+- **/swarp**：打开地标列表，按热度从高到低。左键传送，右键（自己的地标）编辑，Shift + 右键删除。
+- **/swarp create <name>**：在当前位置创建一个地标，花费 `swarp.create-cost`（默认 20000）。**必须站在自己的领地上**——判定的是"所有者"，被信任、有建造权限都不算，因为地标会把全服玩家传送进来。
+- **/swarp edit <name>**：打开编辑界面，可以设置图标（从背包里点选，不消耗物品）、三行介绍、传送单价、购买热度、删除。
+- **传送收费**：`/swarp price <name> <amount>` 设置单价（默认 0 = 免费），费用在**抵达时**从乘客扣给地标所有者。倒计时被取消（移动/受伤/掉线）不会扣钱。
+- **热度**：
+  - 别人每成功传送来一次，地标 +10 热度（`swarp.heat.per-teleport`）。
+  - 每个玩家每天最多贡献 100 点（`swarp.heat.daily-per-player`），可以给同一个地标，也可以分散给多个。
+  - 地标所有者传送到自己的地标不贡献热度（`swarp.heat.owner-contributes`）。
+  - 每天按 `swarp.heat.decay-percent`（默认 5%）衰减一次，时间点由 `swarp.heat.decay-hour` 决定；服务器当时离线则顺延到下次启动。
+  - 可以直接买热度：`swarp.heat.buy-price-per-100`（默认 1000 金币 / 100 热度），`/swarp buyheat <name> <heat>`，必须是 100 的倍数。
+- **为什么这样设计**：创建要花钱（防刷），热度只能由别人来产生（防自刷），而且每天衰减（榜单会新陈代谢）。地标是玩家用脚投票投出来的，不是买出来的。
+
 ### 从 EssentialsX 迁移
 - **/easytp migrate-essentials [dry-run]**：把 EssentialsX 里的家导入 EasyTP（权限 `easytp.admin.migrate`，默认 `op`），控制台同样可用。
 - **仅限管理员**：整条 `/easytp` 命令由 `easytp.admin.access` 门禁（默认 `op`）把守。没有它的玩家既看不到这条命令，也执行不了——导数据同样不行。
@@ -380,7 +402,9 @@ mvn clean package
 | `database` | SQLite 数据库文件名 |
 | `commands` | 类级开关与按命令的冷却 / 延迟 |
 | `rtp` | 螺旋采样、空间记忆、预载池与安全选项 |
-| `home` | 每位玩家最大家数量 |
+| `home` | 每位玩家最大家数量、购买家上限的阶梯价格 |
+| `economy` | 经济接入方式（Vault / EasyEconomy 内置） |
+| `swarp` | 世界地标：创建费用、每人上限、热度与衰减 |
 | `hub` | 主城的默认名称 |
 | `tpa` | TPA 开关与请求超时 |
 | `effects` | 粒子与音效 |
@@ -463,6 +487,10 @@ mvn clean package
 | `/hub [name]` | `easytp.command.hub` | `true` | 传送至主城（默认 `main`） |
 | `/hubs` | `easytp.command.hubs` | `true` | 列出所有主城 |
 | `/spawn` | `easytp.command.spawn` | `true` | 传送至当前世界的出生点 |
+| `/buyhome [数量]` | `easytp.command.buyhome` | `true` | 用货币购买额外的家上限 |
+| `/swarp [name]` | `easytp.command.swarp` | `true` | 打开地标列表，或传送到指定地标 |
+| `/swarp create/edit/delete/lore/price/buyheat` | `easytp.command.swarp` | `true` | 创建、编辑、删除地标，设置介绍/单价，购买热度 |
+| `/swarp ...`（任意地标） | `easytp.command.swarp.admin` | `op` | 无视所有者限制与创建费用 |
 
 > `/rtp structure <structure>` **已废弃且默认关闭**。可通过 `rtp.structure.enabled: true` 重新启用，但计划移除。
 

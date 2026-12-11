@@ -16,6 +16,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -56,6 +57,7 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
     private final Method isAdminClaim;
     private final Method getLesserCorner;
     private final Method getGreaterCorner;
+    private final OwnerReader ownerReader;
 
     private final AtomicBoolean lookupFailureReported = new AtomicBoolean();
 
@@ -69,7 +71,7 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
                                       @NotNull Method getClaimAt, @NotNull Method getClaims,
                                       @NotNull Method allowBuild, @NotNull Method getOwnerName,
                                       @NotNull Method isAdminClaim, @NotNull Method getLesserCorner,
-                                      @NotNull Method getGreaterCorner) {
+                                      @NotNull Method getGreaterCorner, @NotNull OwnerReader ownerReader) {
         this.plugin = plugin;
         this.dataStore = dataStore;
         this.getClaimAt = getClaimAt;
@@ -79,6 +81,7 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
         this.isAdminClaim = isAdminClaim;
         this.getLesserCorner = getLesserCorner;
         this.getGreaterCorner = getGreaterCorner;
+        this.ownerReader = ownerReader;
     }
 
     /**
@@ -108,7 +111,38 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
                 resolve(claimClass, "getOwnerName"),
                 resolve(claimClass, "isAdminClaim"),
                 resolve(claimClass, "getLesserBoundaryCorner"),
-                resolve(claimClass, "getGreaterBoundaryCorner"));
+                resolve(claimClass, "getGreaterBoundaryCorner"),
+                OwnerReader.create(claimClass));
+    }
+
+    /**
+     * Reads the owner UUID of a claim, however the installed GriefPrevention exposes it.
+     *
+     * <p>Older builds publish a public {@code ownerID} field; newer ones added a getter. Both are
+     * tried at bind time, so the lookup itself stays allocation-free and cannot fail per call.</p>
+     */
+    @FunctionalInterface
+    private interface OwnerReader {
+        @Nullable
+        UUID read(@NotNull Object claim) throws ReflectiveOperationException;
+
+        @NotNull
+        static OwnerReader create(@NotNull Class<?> claimClass) {
+            try {
+                Method getter = claimClass.getMethod("getOwnerID");
+                getter.setAccessible(true);
+                return claim -> (UUID) getter.invoke(claim);
+            } catch (NoSuchMethodException ignored) {
+                // Fall through to the field.
+            }
+            try {
+                Field field = claimClass.getField("ownerID");
+                return claim -> (UUID) field.get(claim);
+            } catch (NoSuchFieldException ignored) {
+                // Unknown shape: report every call as "not the owner" rather than guessing.
+                return claim -> null;
+            }
+        }
     }
 
     private static Object readDataStore(@NotNull Class<?> gpClass, @NotNull Object instance)
@@ -165,9 +199,30 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
     }
 
     @Override
-    @Nullable
-    public ClaimRef claimAt(@NotNull Location location) {
+    public boolean isClaimOwner(@NotNull Player player, @NotNull Location location) {
         Object claim = invokeClaimAt(location);
+        if (claim == null) {
+            // Unclaimed land: there is no claim to own. Landmarks therefore need a claim first.
+            return false;
+        }
+        try {
+            if (Boolean.TRUE.equals(isAdminClaim.invoke(claim))) {
+                return false;
+            }
+            UUID owner = ownerReader.read(claim);
+            return owner != null && owner.equals(player.getUniqueId());
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Fail open, like every other lookup here: refusing the feature outright because a
+            // private field was renamed would be a worse outage than a landmark in the wrong place,
+            // which an administrator can still delete.
+            reportLookupFailure(e);
+            return true;
+        }
+    }
+
+    @Override
+    @Nullable
+    public ClaimRef claimAt(@NotNull Location location) {        Object claim = invokeClaimAt(location);
         if (claim == null) {
             return null;
         }
