@@ -33,14 +33,13 @@ public final class EasyEconomyBridge implements EconomyBridge {
     private final Method withdraw;
     private final Method deposit;
     private final Method format;
-    private final Method currencyName;
 
     private final AtomicBoolean failureReported = new AtomicBoolean();
 
     private EasyEconomyBridge(@NotNull Object internal, boolean delegatesToVault,
                               @NotNull Method getBalance, @NotNull Method has,
                               @NotNull Method withdraw, @NotNull Method deposit,
-                              @NotNull Method format, @NotNull Method currencyName) {
+                              @NotNull Method format) {
         this.internal = internal;
         this.easyEconomyDelegatesToVault = delegatesToVault;
         this.getBalance = getBalance;
@@ -48,7 +47,6 @@ public final class EasyEconomyBridge implements EconomyBridge {
         this.withdraw = withdraw;
         this.deposit = deposit;
         this.format = format;
-        this.currencyName = currencyName;
     }
 
     /**
@@ -88,8 +86,7 @@ public final class EasyEconomyBridge implements EconomyBridge {
                     resolve(type, "has", UUID.class, double.class),
                     resolve(type, "withdraw", UUID.class, double.class, String.class),
                     resolve(type, "deposit", UUID.class, double.class, String.class),
-                    resolve(type, "format", double.class),
-                    resolve(type, "currencyName"));
+                    resolve(type, "format", double.class));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ConsoleLog.warn("economy.easyeconomy-hook-failed", String.valueOf(e));
             return null;
@@ -187,19 +184,6 @@ public final class EasyEconomyBridge implements EconomyBridge {
         return String.valueOf(Math.round(amount));
     }
 
-    @NotNull
-    @Override
-    public String currencyName() {
-        try {
-            Object name = currencyName.invoke(internal);
-            if (name instanceof String text && !text.isBlank()) {
-                return text;
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            reportFailure(e);
-        }
-        return "Money";
-    }
 
     private void reportFailure(@NotNull Throwable error) {
         if (failureReported.compareAndSet(false, true)) {

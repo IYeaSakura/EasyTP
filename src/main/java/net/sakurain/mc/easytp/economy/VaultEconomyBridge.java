@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * a plugin that must also load without it.</p>
  *
  * <p>The methods used — {@code getBalance}, {@code has}, {@code withdrawPlayer}, {@code depositPlayer},
- * {@code format}, {@code currencyNamePlural} — are the stable core of the Vault API and have not
+ * {@code format} — are the stable core of the Vault API and have not
  * changed since 1.5. A provider that fails to answer one of them degrades that single operation
  * rather than breaking the integration.</p>
  */
@@ -35,7 +35,6 @@ public final class VaultEconomyBridge implements EconomyBridge {
     private final Method withdrawPlayer;
     private final Method depositPlayer;
     private final Method format;
-    private final Method currencyNamePlural;
     private final Method isEnabled;
 
     private final AtomicBoolean failureReported = new AtomicBoolean();
@@ -43,8 +42,7 @@ public final class VaultEconomyBridge implements EconomyBridge {
     private VaultEconomyBridge(@NotNull Object economy, @NotNull String providerName, boolean vaultFallback,
                                @NotNull Method getBalance, @NotNull Method has,
                                @NotNull Method withdrawPlayer, @NotNull Method depositPlayer,
-                               @NotNull Method format, @NotNull Method currencyNamePlural,
-                               @NotNull Method isEnabled) {
+                               @NotNull Method format, @NotNull Method isEnabled) {
         this.economy = economy;
         this.providerName = providerName;
         this.vaultFallback = vaultFallback;
@@ -53,7 +51,6 @@ public final class VaultEconomyBridge implements EconomyBridge {
         this.withdrawPlayer = withdrawPlayer;
         this.depositPlayer = depositPlayer;
         this.format = format;
-        this.currencyNamePlural = currencyNamePlural;
         this.isEnabled = isEnabled;
     }
 
@@ -89,7 +86,6 @@ public final class VaultEconomyBridge implements EconomyBridge {
                     resolve(providerClass, "withdrawPlayer", OfflinePlayer.class, double.class),
                     resolve(providerClass, "depositPlayer", OfflinePlayer.class, double.class),
                     resolve(providerClass, "format", double.class),
-                    resolve(providerClass, "currencyNamePlural"),
                     resolve(providerClass, "isEnabled"));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ConsoleLog.warn("economy.vault-hook-failed", String.valueOf(e));
@@ -231,19 +227,6 @@ public final class VaultEconomyBridge implements EconomyBridge {
         return String.valueOf(Math.round(amount));
     }
 
-    @NotNull
-    @Override
-    public String currencyName() {
-        try {
-            Object name = currencyNamePlural.invoke(economy);
-            if (name instanceof String text && !text.isBlank()) {
-                return text;
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            reportFailure(e);
-        }
-        return "Money";
-    }
 
     private void reportFailure(@NotNull Throwable error) {
         if (failureReported.compareAndSet(false, true)) {

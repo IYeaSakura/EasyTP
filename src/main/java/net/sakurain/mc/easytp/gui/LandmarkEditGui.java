@@ -69,8 +69,7 @@ public class LandmarkEditGui {
         inventory.setItem(15, LandmarkIcon.createControl(plugin, Material.GOLD_INGOT,
                 MessageUtil.parseNoPrefix("swarp-gui-edit-price",
                         Placeholder.component("price", MessageUtil.parseRaw(
-                                plugin.getEconomy().format(landmark.price()))),
-                        Placeholder.unparsed("currency", plugin.getEconomy().currencyName())),
+                                plugin.getEconomy().format(landmark.price())))),
                 List.of(MessageUtil.parseNoPrefix("swarp-gui-edit-hint")),
                 LandmarkIcon.GUI_TYPE_EDIT, "set_price", landmark.name()));
 
@@ -81,8 +80,7 @@ public class LandmarkEditGui {
                         MessageUtil.parseNoPrefix("swarp-gui-edit-buy-heat-price",
                                 Placeholder.component("price", MessageUtil.parseRaw(
                                         plugin.getEconomy().format(
-                                                plugin.getConfig().getDouble("swarp.heat.buy-price-per-100", 1000)))),
-                                Placeholder.unparsed("currency", plugin.getEconomy().currencyName()))),
+                                                plugin.getConfig().getDouble("swarp.heat.buy-price-per-100", 1000)))))),
                 LandmarkIcon.GUI_TYPE_EDIT, "buy_heat", landmark.name()));
 
         inventory.setItem(22, LandmarkIcon.createControl(plugin, Material.TNT,

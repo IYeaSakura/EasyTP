@@ -68,8 +68,7 @@ public final class LandmarkIcon {
             lore.add(MessageUtil.parseNoPrefix("swarp-gui-entry-free"));
         } else {
             lore.add(MessageUtil.parseNoPrefix("swarp-gui-entry-price",
-                    Placeholder.unparsed("price", plugin.getEconomy().format(landmark.price())),
-                    Placeholder.unparsed("currency", plugin.getEconomy().currencyName())));
+                    Placeholder.unparsed("price", plugin.getEconomy().format(landmark.price()))));
         }
         for (String line : landmark.loreLines()) {
             lore.add(MessageUtil.parseRaw("<gray>" + line));

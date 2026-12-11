@@ -56,9 +56,4 @@ public final class NoopEconomyBridge implements EconomyBridge {
         return String.valueOf(Math.round(amount));
     }
 
-    @NotNull
-    @Override
-    public String currencyName() {
-        return "Money";
-    }
 }

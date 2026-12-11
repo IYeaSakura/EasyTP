@@ -83,9 +83,7 @@ public class HomeListGui {
         } else {
             lore.add(MessageUtil.parseNoPrefix("home-gui-buy-price",
                     net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
-                            "price", plugin.getEconomy().format(price)),
-                    net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
-                            "currency", plugin.getEconomy().currencyName())));
+                            "price", plugin.getEconomy().format(price))));
             lore.add(MessageUtil.parseNoPrefix("home-gui-buy-hint"));
         }
         return HomeIcon.createControl(plugin, Material.EMERALD,

@@ -7,6 +7,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.sakurain.mc.easytp.EasyTPPlugin;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
@@ -17,6 +18,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -35,8 +37,19 @@ public final class MessageUtil {
 
     /**
      * Load messages for the configured locale.
-     * If the locale file does not exist in the plugin folder, it is copied from the jar resources.
-     * Missing keys are filled from the default English file bundled in the jar.
+     *
+     * <p>The three sources are layered, and later layers win:</p>
+     * <ol>
+     *   <li>the English file bundled in the jar, so no key can ever render as its raw name;</li>
+     *   <li>the <em>same-locale</em> file bundled in the jar;</li>
+     *   <li>the file on disk, which holds the operator's edits.</li>
+     * </ol>
+     *
+     * <p>Step 2 is what makes upgrades behave. A locale file is copied to the plugin folder once and
+     * never overwritten, so a server that has been running since an older version keeps a stale copy
+     * that lacks every key added since. Falling straight from that stale copy to English would show
+     * a Chinese GUI with an English button; falling to the bundled file of the same locale keeps the
+     * language consistent, and only genuinely untranslated keys end up English.</p>
      *
      * @param plugin the plugin instance
      * @param locale the locale code, e.g. "en" or "zh"
@@ -52,44 +65,98 @@ public final class MessageUtil {
         String fileName = "messages_" + locale + ".yml";
         File localeFile = new File(langFolder, fileName);
 
-        // Copy from jar if missing
-        if (!localeFile.exists()) {
-            InputStream resource = plugin.getResource("lang/" + fileName);
-            if (resource != null) {
-                plugin.saveResource("lang/" + fileName, false);
-            }
+        // Copy from the jar on first run, so there is a file to edit.
+        if (!localeFile.exists() && plugin.getResource("lang/" + fileName) != null) {
+            plugin.saveResource("lang/" + fileName, false);
         }
 
-        FileConfiguration config;
-        if (localeFile.exists()) {
-            config = YamlConfiguration.loadConfiguration(localeFile);
-        } else {
-            config = loadDefaultFromJar(plugin, locale);
-            if (config == null) {
-                config = loadDefaultFromJar(plugin, DEFAULT_LOCALE);
+        FileConfiguration onDisk = localeFile.exists()
+                ? YamlConfiguration.loadConfiguration(localeFile)
+                : null;
+        FileConfiguration bundled = loadDefaultFromJar(plugin, locale);
+        FileConfiguration english = DEFAULT_LOCALE.equals(locale)
+                ? bundled
+                : loadDefaultFromJar(plugin, DEFAULT_LOCALE);
+
+        Map<String, String> englishMessages = new LinkedHashMap<>();
+        collectMessages(english, englishMessages);
+        Map<String, String> bundledMessages = new LinkedHashMap<>();
+        collectMessages(bundled, bundledMessages);
+        Map<String, String> diskMessages = new LinkedHashMap<>();
+        collectMessages(onDisk, diskMessages);
+
+        Map<String, String> merged = mergeLayers(englishMessages, bundledMessages, diskMessages);
+
+        prefix = merged.getOrDefault("prefix", "");
+        MESSAGES.putAll(merged);
+
+        reportStaleLocaleFile(fileName, bundledMessages, diskMessages);
+    }
+
+    /**
+     * Layer the three message sources, lowest priority first.
+     *
+     * <p>Separated from {@link #load(EasyTPPlugin, String)} so the precedence can be tested without a
+     * running server — the precedence is the whole fix, and a regression here is invisible until a
+     * player sees a half-translated menu.</p>
+     *
+     * @param english messages from the jar's English file, never {@code null}
+     * @param bundled messages from the jar's same-locale file, may be {@code null}
+     * @param onDisk  messages from the plugin folder, may be {@code null}
+     * @return the merged messages, never {@code null}
+     */
+    @NotNull
+    static Map<String, String> mergeLayers(@NotNull Map<String, String> english,
+                                           @org.jetbrains.annotations.Nullable Map<String, String> bundled,
+                                           @org.jetbrains.annotations.Nullable Map<String, String> onDisk) {
+        Map<String, String> merged = new LinkedHashMap<>(english);
+        if (bundled != null) {
+            merged.putAll(bundled);
+        }
+        if (onDisk != null) {
+            merged.putAll(onDisk);
+        }
+        return merged;
+    }
+
+    /**
+     * Copy every string leaf of the {@code messages} section into {@code target}, overwriting what
+     * earlier layers put there.
+     */
+    private static void collectMessages(@org.jetbrains.annotations.Nullable FileConfiguration source,
+                                        @NotNull Map<String, String> target) {
+        if (source == null || !source.isConfigurationSection("messages")) {
+            return;
+        }
+        ConfigurationSection section = source.getConfigurationSection("messages");
+        if (section == null) {
+            return;
+        }
+        for (String key : section.getKeys(true)) {
+            if (section.isString(key)) {
+                target.put(key, section.getString(key, ""));
             }
         }
+    }
 
-        prefix = config.getString("messages.prefix", "");
-
-        // Load all keys from default English, then override with the selected locale
-        FileConfiguration defaults = loadDefaultFromJar(plugin, DEFAULT_LOCALE);
-        if (defaults != null && defaults.contains("messages") && defaults.isConfigurationSection("messages")) {
-            org.bukkit.configuration.ConfigurationSection defaultMessages = defaults.getConfigurationSection("messages");
-            for (String key : defaultMessages.getKeys(true)) {
-                if (!defaultMessages.isString(key)) {
-                    continue;
-                }
-                String fullKey = "messages." + key;
-                String value = config.contains(fullKey) ? config.getString(fullKey, "") : defaultMessages.getString(key, "");
-                MESSAGES.put(key, value);
+    /**
+     * Tell the operator when the on-disk file predates the jar, because the missing keys are then
+     * supplied by the bundled file and cannot be edited without adding them by hand.
+     */
+    private static void reportStaleLocaleFile(@NotNull String fileName,
+                                              @NotNull Map<String, String> bundled,
+                                              @NotNull Map<String, String> onDisk) {
+        if (bundled.isEmpty() || onDisk.isEmpty()) {
+            return;
+        }
+        int missing = 0;
+        for (String key : bundled.keySet()) {
+            if (!onDisk.containsKey(key)) {
+                missing++;
             }
-        } else if (config.contains("messages") && config.isConfigurationSection("messages")) {
-            for (String key : config.getConfigurationSection("messages").getKeys(true)) {
-                if (config.isString("messages." + key)) {
-                    MESSAGES.put(key, config.getString("messages." + key));
-                }
-            }
+        }
+        if (missing > 0) {
+            ConsoleLog.info("config.lang-keys-filled", fileName, missing);
         }
     }
 

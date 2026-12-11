@@ -112,19 +112,16 @@ public interface EconomyBridge {
     /**
      * Format an amount the way the backend does, so prices read like the player's own balance.
      *
+     * <p>The result already carries whatever marker the backend uses for its currency - a symbol, a
+     * code, or a name - so a message must not append a second one. Templates therefore use only
+     * {@code <price>} and never a companion {@code <currency>}; doing both produced strings such as
+     * {@code 100.00 $ coins}.</p>
+     *
      * @param amount the amount
      * @return the formatted amount
      */
     @NotNull
     String format(double amount);
-
-    /**
-     * The currency name, for messages that need to say what unit a price is in.
-     *
-     * @return the currency name, never {@code null}
-     */
-    @NotNull
-    String currencyName();
 
     /**
      * Convenience overload that resolves the UUID for the caller.

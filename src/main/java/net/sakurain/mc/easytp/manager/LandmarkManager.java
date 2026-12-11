@@ -232,8 +232,7 @@ public class LandmarkManager {
             if (balance < cost) {
                 MessageUtil.send(player, "swarp-insufficient",
                         Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost))),
-                        Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))),
-                        Placeholder.unparsed("currency", economy.currencyName()));
+                        Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))));
                 return;
             }
         }
@@ -279,8 +278,7 @@ public class LandmarkManager {
                     MessageUtil.coord("x", location.getX()),
                     MessageUtil.coord("y", location.getY()),
                     MessageUtil.coord("z", location.getZ()),
-                    Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost))),
-                    Placeholder.unparsed("currency", economy.currencyName())));
+                    Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost)))));
         });
     }
 
@@ -389,8 +387,7 @@ public class LandmarkManager {
                 MessageUtil.send(player, "swarp-insufficient",
                         Placeholder.component("price", MessageUtil.parseRaw(economy.format(price))),
                         Placeholder.component("balance",
-                                MessageUtil.parseRaw(economy.format(economy.balance(player.getUniqueId())))),
-                        Placeholder.unparsed("currency", economy.currencyName()));
+                                MessageUtil.parseRaw(economy.format(economy.balance(player.getUniqueId())))));
                 return;
             }
         }
@@ -431,8 +428,7 @@ public class LandmarkManager {
         owner.getScheduler().run(plugin, task -> MessageUtil.send(owner, "swarp-payment-received",
                 Placeholder.unparsed("player", visitor),
                 Placeholder.unparsed("name", landmark.name()),
-                Placeholder.component("amount", MessageUtil.parseRaw(economy.format(price))),
-                Placeholder.unparsed("currency", economy.currencyName())), null);
+                Placeholder.component("amount", MessageUtil.parseRaw(economy.format(price)))));
     }
 
     /**
@@ -584,8 +580,7 @@ public class LandmarkManager {
                 landmark -> repository.updatePrice(landmark.id(), price),
                 landmark -> {
                     MessageUtil.send(player, "swarp-price-set",
-                            Placeholder.component("price", MessageUtil.parseRaw(economy.format(price))),
-                            Placeholder.unparsed("currency", economy.currencyName()));
+                            Placeholder.component("price", MessageUtil.parseRaw(economy.format(price))));
                     runIfPresent(afterSuccess);
                 });
     }
@@ -629,8 +624,7 @@ public class LandmarkManager {
             if (balance < cost) {
                 MessageUtil.send(player, "swarp-insufficient",
                         Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost))),
-                        Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))),
-                        Placeholder.unparsed("currency", economy.currencyName()));
+                        Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))));
                 return;
             }
             if (!economy.withdraw(player.getUniqueId(), cost, "buy heat " + name)) {
@@ -651,8 +645,7 @@ public class LandmarkManager {
                     MessageUtil.send(player, "swarp-heat-bought",
                             Placeholder.unparsed("heat", String.valueOf(heat)),
                             Placeholder.component("cost", MessageUtil.parseRaw(economy.format(cost))),
-                            Placeholder.unparsed("name", landmark.name()),
-                            Placeholder.unparsed("currency", economy.currencyName()));
+                            Placeholder.unparsed("name", landmark.name()));
                     runIfPresent(afterSuccess);
                 });
             });

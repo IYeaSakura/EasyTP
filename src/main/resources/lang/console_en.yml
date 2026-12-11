@@ -58,6 +58,7 @@ console:
     unknown-unsafe-block: "Unknown block in rtp.unsafe-blocks: %s"
     invalid-biome-key: "Invalid biome key in rtp.biome-blacklist: %s"
     lang-read-failed: "Could not read default language file %s: %s"
+    lang-keys-filled: "lang/%s is missing %d keys (the file predates this plugin version); they are being supplied from the bundled file of the same language. Add them to the file by hand if you want to customise them."
   teleport:
     failed: "Teleport of %s to %s failed: %s"
     particle-unsupported: "Particle %s is not supported in this server version: %s"

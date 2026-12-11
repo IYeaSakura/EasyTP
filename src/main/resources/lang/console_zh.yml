@@ -58,6 +58,7 @@ console:
     unknown-unsafe-block: "rtp.unsafe-blocks 中存在无法识别的方块：%s"
     invalid-biome-key: "rtp.biome-blacklist 中存在无效的生物群系键：%s"
     lang-read-failed: "无法读取内置语言文件 %s：%s"
+    lang-keys-filled: "lang/%s 缺少 %d 个键（该文件早于当前插件版本），已用插件内置的同语言文案补齐；如需自定义这些键，请手动补进该文件。"
   teleport:
     failed: "玩家 %s 传送到 %s 失败：%s"
     particle-unsupported: "当前服务端版本不支持粒子 %s：%s"

@@ -193,8 +193,7 @@ public class HomeSlotManager {
                 Placeholder.unparsed("max", String.valueOf(max)),
                 Placeholder.unparsed("bought", String.valueOf(bought)),
                 Placeholder.unparsed("remaining", String.valueOf(remaining)),
-                Placeholder.component("price", MessageUtil.parseRaw(economy.format(price))),
-                Placeholder.unparsed("currency", economy.currencyName()));
+                Placeholder.component("price", MessageUtil.parseRaw(economy.format(price))));
     }
 
     /**
@@ -250,8 +249,7 @@ public class HomeSlotManager {
         if (totalPaid > 0 && balance < totalPaid) {
             MessageUtil.send(player, "home-slot-insufficient",
                     Placeholder.component("price", MessageUtil.parseRaw(economy.format(totalPaid))),
-                    Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))),
-                    Placeholder.unparsed("currency", economy.currencyName()));
+                    Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))));
             return;
         }
         if (totalPaid > 0 && !economy.withdraw(uuid, totalPaid, "buy home slots")) {
