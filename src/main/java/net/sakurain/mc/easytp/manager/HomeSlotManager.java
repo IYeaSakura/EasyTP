@@ -37,6 +37,11 @@ public class HomeSlotManager {
     private final DbExecutor dbExecutor;
     private final EconomyBridge economy;
     private final Map<UUID, Integer> purchased = new ConcurrentHashMap<>();
+    /** 加载失败后已安排延迟重试的玩家，避免重复排队 */
+    private final java.util.Set<UUID> loadRetryScheduled = ConcurrentHashMap.newKeySet();
+    /** Guards against rapid repeat clicks: two purchases in flight would both price from the same
+     *  cached step and enjoy the cheaper tier twice. */
+    private final java.util.Set<UUID> purchasing = ConcurrentHashMap.newKeySet();
 
     private volatile boolean enabled = true;
     private volatile int base = 5;
@@ -146,8 +151,18 @@ public class HomeSlotManager {
         dbExecutor.execute(() -> {
             try {
                 purchased.put(uuid, repository.purchased(uuid));
+                loadRetryScheduled.remove(uuid);
             } catch (Exception e) {
                 ConsoleLog.warn("home-slots.load-failed", e.getMessage());
+                // 数据库短暂故障时安排延迟重试；玩家主动再触发也会重新加载
+                if (loadRetryScheduled.add(uuid) && plugin.isEnabled()) {
+                    plugin.getServer().getGlobalRegionScheduler().runDelayed(plugin, task -> {
+                        loadRetryScheduled.remove(uuid);
+                        if (plugin.isEnabled() && !purchased.containsKey(uuid)) {
+                            load(uuid);
+                        }
+                    }, 100L);
+                }
             }
         });
     }
@@ -159,6 +174,7 @@ public class HomeSlotManager {
      */
     public void forget(@NotNull UUID uuid) {
         purchased.remove(uuid);
+        loadRetryScheduled.remove(uuid);
     }
 
     /**
@@ -239,7 +255,12 @@ public class HomeSlotManager {
             return;
         }
         int actual = Math.min(wanted, remaining);
+        if (!purchasing.add(uuid)) {
+            MessageUtil.send(player, "home-slot-not-ready");
+            return;
+        }
 
+        try {
         long total = 0;
         for (int i = 0; i < actual; i++) {
             total += formula.priceAt(firstPrice, bought + i);
@@ -247,59 +268,72 @@ public class HomeSlotManager {
         double totalPaid = total;
         double balance = economy.balance(uuid);
         if (totalPaid > 0 && balance < totalPaid) {
+            purchasing.remove(uuid);
             MessageUtil.send(player, "home-slot-insufficient",
                     Placeholder.component("price", MessageUtil.parseRaw(economy.format(totalPaid))),
                     Placeholder.component("balance", MessageUtil.parseRaw(economy.format(balance))));
             return;
         }
         if (totalPaid > 0 && !economy.withdraw(uuid, totalPaid, "buy home slots")) {
+            purchasing.remove(uuid);
             MessageUtil.send(player, "home-slot-withdraw-failed");
             return;
         }
 
         final int requested = actual;
         dbExecutor.execute(() -> {
-            int granted;
             try {
-                granted = repository.addWithinCap(uuid, requested, max - base);
-            } catch (Exception e) {
-                ConsoleLog.severe("home-slots.save-failed", e.getMessage());
-                refund(uuid, bought, requested, totalPaid);
-                player.getScheduler().run(plugin, task -> MessageUtil.send(player, "database-error"), null);
-                return;
+                int granted;
+                try {
+                    granted = repository.addWithinCap(uuid, requested, max - base);
+                } catch (Exception e) {
+                    ConsoleLog.severe("home-slots.save-failed", e.getMessage());
+                    refund(player, uuid, bought, requested, totalPaid);
+                    player.getScheduler().run(plugin, task -> MessageUtil.send(player, "database-error"), null);
+                    return;
+                }
+                if (granted <= 0) {
+                    refund(player, uuid, bought, requested, totalPaid);
+                    player.getScheduler().run(plugin, task -> MessageUtil.send(player, "home-slot-status-maxed",
+                            Placeholder.unparsed("current", String.valueOf(Math.min(max, base + bought))),
+                            Placeholder.unparsed("max", String.valueOf(max)),
+                            Placeholder.unparsed("bought", String.valueOf(bought))), null);
+                    return;
+                }
+                if (granted < requested) {
+                    refund(player, uuid, bought + granted, requested - granted, totalPaid);
+                }
+                purchased.put(uuid, bought + granted);
+                int newLimit = Math.min(max, base + bought + granted);
+                int grantedFinal = granted;
+                player.getScheduler().run(plugin, task -> {
+                    MessageUtil.send(player, "home-slot-bought",
+                            Placeholder.unparsed("count", String.valueOf(grantedFinal)),
+                            Placeholder.unparsed("current", String.valueOf(newLimit)),
+                            Placeholder.unparsed("max", String.valueOf(max)));
+                    sendStatus(player);
+                }, null);
+            } finally {
+                // 无论成功、失败还是意外异常都要释放防连点标记
+                purchasing.remove(uuid);
             }
-            if (granted <= 0) {
-                refund(uuid, bought, requested, totalPaid);
-                player.getScheduler().run(plugin, task -> MessageUtil.send(player, "home-slot-status-maxed",
-                        Placeholder.unparsed("current", String.valueOf(Math.min(max, base + bought))),
-                        Placeholder.unparsed("max", String.valueOf(max)),
-                        Placeholder.unparsed("bought", String.valueOf(bought))), null);
-                return;
-            }
-            if (granted < requested) {
-                refund(uuid, bought + granted, requested - granted, totalPaid);
-            }
-            purchased.put(uuid, bought + granted);
-            int newLimit = Math.min(max, base + bought + granted);
-            int grantedFinal = granted;
-            player.getScheduler().run(plugin, task -> {
-                MessageUtil.send(player, "home-slot-bought",
-                        Placeholder.unparsed("count", String.valueOf(grantedFinal)),
-                        Placeholder.unparsed("current", String.valueOf(newLimit)),
-                        Placeholder.unparsed("max", String.valueOf(max)));
-                sendStatus(player);
-            }, null);
         });
+        } catch (RuntimeException e) {
+            // 调度或报价过程中出现意外异常时同样释放防连点标记
+            purchasing.remove(uuid);
+            throw e;
+        }
     }
 
     /**
      * Give back money for slots that were not granted.
      *
-     * <p>Runs on the database thread, which is legal here: the economy call only touches the
-     * player's balance, never the player object. A failed refund is logged rather than retried —
-     * losing a few coins is bad, but looping on a broken economy plugin is worse.</p>
+     * <p>Runs on the database thread, so the actual economy call is handed to the player's own
+     * region scheduler (with the retired callback as a fallback when the player is offline).
+     * This keeps the call out of the DB worker and avoids touching player-bound economy state
+     * from a foreign Folia region thread.</p>
      */
-    private void refund(@NotNull UUID uuid, int fromStep, int count, double fallbackTotal) {
+    private void refund(@NotNull Player player, @NotNull UUID uuid, int fromStep, int count, double fallbackTotal) {
         long amount = 0;
         for (int i = 0; i < count; i++) {
             amount += formula.priceAt(firstPrice, fromStep + i);
@@ -308,8 +342,13 @@ public class HomeSlotManager {
         if (refund <= 0) {
             return;
         }
-        if (!economy.deposit(uuid, refund, "refund home slots")) {
-            ConsoleLog.warn("home-slots.refund-failed", String.valueOf(refund));
-        }
+        final double amountToRefund = refund;
+        Runnable deliver = () -> {
+            double credited = economy.credit(uuid, amountToRefund, "refund home slots");
+            if (credited < amountToRefund - 0.000001) {
+                ConsoleLog.warn("home-slots.refund-failed", String.valueOf(amountToRefund - credited));
+            }
+        };
+        player.getScheduler().run(plugin, scheduled -> deliver.run(), deliver::run);
     }
 }

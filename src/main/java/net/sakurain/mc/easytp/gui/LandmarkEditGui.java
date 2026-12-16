@@ -66,6 +66,15 @@ public class LandmarkEditGui {
             inventory.setItem(slots[i], LandmarkIcon.withLoreLine(plugin, item, i + 1));
         }
 
+        inventory.setItem(14, LandmarkIcon.createControl(plugin, Material.COMPASS,
+                MessageUtil.parseNoPrefix("swarp-gui-edit-coords"),
+                List.of(MessageUtil.parseNoPrefix("swarp-gui-edit-coords-current",
+                                MessageUtil.coord("x", landmark.x()),
+                                MessageUtil.coord("y", landmark.y()),
+                                MessageUtil.coord("z", landmark.z())),
+                        MessageUtil.parseNoPrefix("swarp-gui-edit-coords-hint")),
+                LandmarkIcon.GUI_TYPE_EDIT, "set_coords", landmark.name()));
+
         inventory.setItem(15, LandmarkIcon.createControl(plugin, Material.GOLD_INGOT,
                 MessageUtil.parseNoPrefix("swarp-gui-edit-price",
                         Placeholder.component("price", MessageUtil.parseRaw(
@@ -80,13 +89,26 @@ public class LandmarkEditGui {
                         MessageUtil.parseNoPrefix("swarp-gui-edit-buy-heat-price",
                                 Placeholder.component("price", MessageUtil.parseRaw(
                                         plugin.getEconomy().format(
-                                                plugin.getConfig().getDouble("swarp.heat.buy-price-per-100", 1000)))))),
+                                                finiteNonNegative(
+                                                        plugin.getConfig().getDouble(
+                                                                "swarp.heat.buy-price-per-100", 1000),
+                                                        1000)))))),
                 LandmarkIcon.GUI_TYPE_EDIT, "buy_heat", landmark.name()));
+
+        inventory.setItem(21, LandmarkIcon.createControl(plugin, Material.PLAYER_HEAD,
+                MessageUtil.parseNoPrefix("swarp-gui-edit-transfer"),
+                List.of(MessageUtil.parseNoPrefix("swarp-gui-edit-transfer-hint")),
+                LandmarkIcon.GUI_TYPE_EDIT, "transfer", landmark.name()));
 
         inventory.setItem(22, LandmarkIcon.createControl(plugin, Material.TNT,
                 MessageUtil.parseNoPrefix("swarp-gui-edit-delete"),
                 List.of(MessageUtil.parseNoPrefix("swarp-gui-edit-delete-hint")),
                 LandmarkIcon.GUI_TYPE_EDIT, "delete", landmark.name()));
+
+        inventory.setItem(23, LandmarkIcon.createControl(plugin, Material.IRON_BARS,
+                MessageUtil.parseNoPrefix("swarp-gui-edit-blacklist"),
+                List.of(MessageUtil.parseNoPrefix("swarp-gui-edit-blacklist-hint")),
+                LandmarkIcon.GUI_TYPE_EDIT, "blacklist", landmark.name()));
 
         inventory.setItem(26, LandmarkIcon.createControl(plugin, Material.OAK_DOOR,
                 MessageUtil.parseNoPrefix("home-gui-edit-back"),
@@ -94,6 +116,7 @@ public class LandmarkEditGui {
 
         player.openInventory(inventory);
         LandmarkGuiListener.setEditing(player.getUniqueId(), landmark.name());
+        LandmarkGuiListener.markOpen(player.getUniqueId());
     }
 
     /**
@@ -138,6 +161,10 @@ public class LandmarkEditGui {
             player.openInventory(inventory);
             LandmarkGuiListener.openIconPicker(player.getUniqueId(), landmark);
         }
+    }
+
+    private static double finiteNonNegative(double value, double defaultValue) {
+        return Double.isFinite(value) ? Math.max(0, value) : defaultValue;
     }
 
 }

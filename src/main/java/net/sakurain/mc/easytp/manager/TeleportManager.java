@@ -103,6 +103,8 @@ public class TeleportManager {
      * typo produces one warning per config load instead of one per command use.
      */
     private final Set<String> warnedDimensions = ConcurrentHashMap.newKeySet();
+    /** Resolved dimension whitelists, cleared on config reload. */
+    private final Map<String, Set<World.Environment>> dimensionCache = new ConcurrentHashMap<>();
 
     /**
      * Where players stood before their last teleport, and where they last died. Backs {@code /back}.
@@ -569,6 +571,9 @@ public class TeleportManager {
             case "home" -> config.getInt("home.cooldown", 0);
             case "tpa" -> config.getInt("tpa.cooldown", 0);
             case "tphere" -> config.getInt("tphere.cooldown", 0);
+            // A server upgraded from an older jar has no commands.ctp section at all; without this
+            // fallback the broadcast would be rate-limited at zero, i.e. unlimited.
+            case "ctp" -> config.getInt("ctp.cooldown", 60);
             default -> 0;
         };
     }
@@ -601,6 +606,10 @@ public class TeleportManager {
      */
     @NotNull
     private Set<World.Environment> readCommandDimensions(@NotNull String commandKey) {
+        Set<World.Environment> cached = dimensionCache.get(commandKey);
+        if (cached != null) {
+            return cached;
+        }
         List<String> configured = plugin.getConfig().getStringList("dimensions." + commandKey);
         EnumSet<World.Environment> allowed = EnumSet.noneOf(World.Environment.class);
         for (String raw : configured) {
@@ -614,7 +623,9 @@ public class TeleportManager {
                 allowed.add(environment);
             }
         }
-        return allowed;
+        Set<World.Environment> resolved = java.util.Collections.unmodifiableSet(allowed);
+        dimensionCache.put(commandKey, resolved);
+        return resolved;
     }
 
     /**
@@ -655,6 +666,7 @@ public class TeleportManager {
     /** Re-arms the unknown-dimension warnings, so {@code /easytp reload} reports a fixed config. */
     public void onConfigReload() {
         warnedDimensions.clear();
+        dimensionCache.clear();
     }
 
     /**
@@ -720,10 +732,25 @@ public class TeleportManager {
     private boolean blockedByClaims(@NotNull Player player, @NotNull String configPath,
                                     @NotNull Location location, @NotNull String messageKey,
                                     @NotNull TagResolver... extraPlaceholders) {
+        return blockedByClaims(player, configPath, false, location, messageKey, extraPlaceholders);
+    }
+
+    /**
+     * The same check with an explicit value for a missing switch.
+     *
+     * <p>An upgraded server keeps its old {@code config.yml}, so a newly added switch is simply
+     * absent. The default then has to come from somewhere, and for a public feature it must be the
+     * safe one — {@code /ctp} passes {@code true} so an upgrade does not silently open every claim
+     * to anybody who clicks a broadcast.</p>
+     */
+    private boolean blockedByClaims(@NotNull Player player, @NotNull String configPath,
+                                    boolean whenMissing, @NotNull Location location,
+                                    @NotNull String messageKey,
+                                    @NotNull TagResolver... extraPlaceholders) {
         if (!claimGuard.isActive()) {
             return false;
         }
-        if (!plugin.getConfig().getBoolean("griefprevention." + configPath, false)) {
+        if (!plugin.getConfig().getBoolean("griefprevention." + configPath, whenMissing)) {
             return false;
         }
         if (player.hasPermission("easytp.admin.bypass-claims")) {
@@ -810,7 +837,10 @@ public class TeleportManager {
                     if (report != null) {
                         report.finish("failed", null);
                     }
-                    MessageUtil.send(player, "rtp-failed");
+                    // 失败回调也可能在玩家退服后的 retired 回调里执行：此时只收尾报告
+                    if (player.isOnline()) {
+                        MessageUtil.send(player, "rtp-failed");
+                    }
                 }
         );
     }
@@ -953,11 +983,14 @@ public class TeleportManager {
         if (!checkCooldown(requester, commandKey)) {
             return;
         }
-        // Both /tpa and /tphere act on the target, who is the player standing in the claim, so the
-        // same lookup answers both questions: may the requester reach into that land at all?
+        // /tpa moves the requester to the target, so the destination that must be reachable is the
+        // target's location. /tphere moves the target to the requester, so the destination is the
+        // requester's own location instead. Checking the target's location for /tphere let a player
+        // standing in somebody else's claim pull a player from unclaimed land into it.
+        Location claimDestination = here ? requester.getLocation() : target.getLocation();
         if (blockedByClaims(requester,
                 here ? "tphere.block-target-in-claim" : "tpa.block-target-in-claim",
-                target.getLocation(),
+                claimDestination,
                 here ? "claim-tphere-denied" : "claim-tpa-denied",
                 Placeholder.unparsed("player", target.getName()))) {
             return;
@@ -1049,9 +1082,11 @@ public class TeleportManager {
         // Re-checked on accept: the target may have walked into a claim, or the requester may have
         // lost trust there, in the seconds between sending and accepting. The request is consumed
         // here rather than left pending — the condition will not resolve itself by waiting.
+        // /tphere lands the target at the requester's position, so that is the place to check.
+        Location claimDestination = request.here() ? requester.getLocation() : target.getLocation();
         if (blockedByClaims(requester,
                 request.here() ? "tphere.block-target-in-claim" : "tpa.block-target-in-claim",
-                target.getLocation(),
+                claimDestination,
                 request.here() ? "claim-tphere-denied" : "claim-tpa-denied",
                 Placeholder.unparsed("player", target.getName()))) {
             pendingRequests.remove(target.getUniqueId());
@@ -1067,6 +1102,42 @@ public class TeleportManager {
         startDelayedTeleport(toTeleport, destinationPlayer.getLocation(), commandKey,
                 () -> MessageUtil.send(toTeleport, "teleport-success"));
         setCooldown(target, "tpaccept");
+    }
+
+    /**
+     * Move a player to a location snapshotted by somebody else's CTP broadcast.
+     *
+     * <p>The destination is where the broadcaster stood when they sent the message, not where they
+     * are now: a broadcast lives for minutes, and "click to teleport to me" has to mean one fixed
+     * place or it would chase a walking target.</p>
+     *
+     * <p>The claim check is evaluated against the <b>clicker</b>, because a public broadcast must
+     * not turn into a back door into a claim. It is a separate config switch from
+     * {@code tpa.block-target-in-claim} since a broadcast reaches strangers, not just the person
+     * you invited.</p>
+     *
+     * @param player      who is travelling
+     * @param destination the recorded location
+     * @param senderName  the broadcaster, for the messages
+     */
+    public void teleportToSnapshot(@NotNull Player player, @NotNull Location destination,
+                                   @NotNull String senderName) {
+        if (!checkDimension(player, "ctp")) {
+            return;
+        }
+        // No cooldown here on purpose: the sender paid for the broadcast, and clicking a button
+        // that is already in chat costs nothing. A countdown still applies, and starting one
+        // cancels the previous one, so repeated clicks cannot stack up.
+        if (!checkCrossDimension(player, player.getWorld(), destination.getWorld())) {
+            return;
+        }
+        if (blockedByClaims(player, "ctp.block-target-in-claim", true, destination,
+                "claim-ctp-denied", Placeholder.unparsed("player", senderName))) {
+            return;
+        }
+
+        startDelayedTeleport(player, destination, "ctp",
+                () -> MessageUtil.send(player, "ctp-arrived", senderName));
     }
 
     public void denyRequest(@NotNull Player target) {
@@ -1096,7 +1167,7 @@ public class TeleportManager {
     // region Delayed Teleport
 
     public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey, @Nullable Runnable onComplete) {
-        startDelayedTeleport(player, destination, commandKey, onComplete, null);
+        startDelayedTeleport(player, destination, commandKey, onComplete, null, null);
     }
 
     /**
@@ -1108,15 +1179,27 @@ public class TeleportManager {
      */
     public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey,
                                      @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report) {
-        // Every teleport of this plugin goes through here, so this is the one place that has to
-        // remember where the player came from for /back.
-        rememberOrigin(player);
+        startDelayedTeleport(player, destination, commandKey, onComplete, report, null);
+    }
+
+    /**
+     * Start a delayed teleport with an explicit abort callback.
+     *
+     * <p>{@code onAbort} runs when the trip is cancelled mid-countdown (the player moved, took
+     * damage or logged out) or when the final {@code teleportAsync} fails. Features that pre-charge
+     * a fee use it to refund the player instead of silently keeping the money.</p>
+     */
+    public void startDelayedTeleport(@NotNull Player player, @NotNull Location destination, @NotNull String commandKey,
+                                     @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report,
+                                     @Nullable Runnable onAbort) {
+        // Cancel first: if another countdown for this player is pending, its abort callback has to
+        // run before the new one replaces it.
         cancelPendingTeleport(player, false);
         int delaySeconds = readCommandDelay(commandKey);
         if (delaySeconds <= 0) {
             DebugLog.log("teleport", "debug.teleport-no-delay", player.getName(),
                     describe(destination), commandKey);
-            beginTeleport(player, destination, onComplete, report);
+            beginTeleport(player, destination, onComplete, report, onAbort);
             return;
         }
 
@@ -1128,7 +1211,7 @@ public class TeleportManager {
         // The entity scheduler ticks on the thread that owns the player's region, and its
         // "retired" callback fires when the player is removed — which replaces the old
         // online check and is the correct signal on Folia too.
-        DelayedTeleportTask task = new DelayedTeleportTask(player, destination, new int[]{delaySeconds}, onComplete, report);
+        DelayedTeleportTask task = new DelayedTeleportTask(player, destination, new int[]{delaySeconds}, onComplete, report, onAbort);
         ScheduledTask scheduled = player.getScheduler().runAtFixedRate(plugin,
                 task::tick, task::abandon, 20L, 20L);
         if (scheduled == null) {
@@ -1136,9 +1219,10 @@ public class TeleportManager {
             if (report != null) {
                 report.finish("cancelled", null);
             }
+            runAbort(onAbort);
             return;
         }
-        pendingTeleports.put(player.getUniqueId(), new PendingTeleport(scheduled, origin, report));
+        pendingTeleports.put(player.getUniqueId(), new PendingTeleport(scheduled, origin, report, onAbort));
         showTitleCountdown(player, delaySeconds);
     }
 
@@ -1151,17 +1235,47 @@ public class TeleportManager {
      * and, for {@code /rtp}, no performance line was ever written.</p>
      */
     private void beginTeleport(@NotNull Player player, @NotNull Location destination,
-                               @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report) {
-        player.teleportAsync(destination)
-                .thenRun(() -> runOnArrival(player, destination, onComplete))
-                .exceptionally(throwable -> {
-                    ConsoleLog.warn("teleport.failed", player.getName(), describe(destination), throwable.getMessage());
-                    if (report != null) {
-                        report.finish("failed", null);
-                    }
-                    runOnPlayer(player, () -> MessageUtil.send(player, "teleport-failed"));
+                               @Nullable Runnable onComplete, @Nullable RtpPerformanceReport report,
+                               @Nullable Runnable onAbort) {
+        // Remember where the player actually started for /back only at the moment the teleport
+        // really begins. Recording it when the countdown starts let a cancelled countdown overwrite
+        // the previous /back target with a trip that never happened.
+        UUID playerId = player.getUniqueId();
+        BackPoint previousOrigin = backHistory.originOf(playerId);
+        BackPoint previousDeath = backHistory.deathOf(playerId);
+        rememberOrigin(player);
+        player.teleportAsync(destination).handle((success, throwable) -> {
+            Throwable failure = throwable;
+            if (failure == null && Boolean.TRUE.equals(success)) {
+                try {
+                    runOnArrival(player, destination, onComplete, onAbort, report);
                     return null;
-                });
+                } catch (RuntimeException e) {
+                    failure = e;
+                }
+            }
+            // 传送没有真正发生：恢复 /back 起点与死亡返回点，避免失败的传送污染状态
+            backHistory.restore(playerId, previousOrigin, previousDeath);
+            String detail = failure != null ? String.valueOf(failure.getMessage()) : "rejected";
+            ConsoleLog.warn("teleport.failed", player.getName(), describe(destination), detail);
+            if (report != null) {
+                report.finish("failed", null);
+            }
+            runAbort(onAbort);
+            runOnPlayer(player, () -> MessageUtil.send(player, "teleport-failed"));
+            return null;
+        });
+    }
+
+    private void runAbort(@Nullable Runnable onAbort) {
+        if (onAbort == null) {
+            return;
+        }
+        try {
+            onAbort.run();
+        } catch (RuntimeException e) {
+            ConsoleLog.warn("teleport.abort-callback-failed", String.valueOf(e));
+        }
     }
 
     /**
@@ -1171,7 +1285,9 @@ public class TeleportManager {
      * Folia those are normally two different regions — so they are scheduled separately rather than
      * assumed to share a thread.</p>
      */
-    private void runOnArrival(@NotNull Player player, @NotNull Location destination, @Nullable Runnable onComplete) {
+    private void runOnArrival(@NotNull Player player, @NotNull Location destination,
+                              @Nullable Runnable onComplete, @Nullable Runnable onAbort,
+                              @Nullable RtpPerformanceReport report) {
         Bukkit.getRegionScheduler().run(plugin, destination, scheduled -> {
             spawnArrivalParticles(destination);
             playTeleportSound(destination);
@@ -1181,7 +1297,14 @@ public class TeleportManager {
             if (onComplete != null) {
                 onComplete.run();
             }
-        }, null);
+        }, () -> {
+            // 传送已成功、但玩家在到达回调执行前退出：按中止处理（触发退款等），
+            // 否则预扣的费用既不会给到目的地，也不会退回玩家。
+            if (report != null) {
+                report.finish("cancelled", null);
+            }
+            runAbort(onAbort);
+        });
     }
 
     @NotNull
@@ -1281,6 +1404,7 @@ public class TeleportManager {
         }
         pt.task().cancel();
         finishReport(pt, "cancelled");
+        runAbort(pt.onAbort());
         spawnCancelParticles(player);
         if (sendMessage) {
             DebugLog.log("teleport", "debug.teleport-cancelled-move", player.getName());
@@ -1295,6 +1419,7 @@ public class TeleportManager {
         }
         pt.task().cancel();
         finishReport(pt, "cancelled");
+        runAbort(pt.onAbort());
         spawnCancelParticles(player);
         DebugLog.log("teleport", "debug.teleport-cancelled-damage", player.getName());
         MessageUtil.send(player, "teleport-cancelled-damage");
@@ -1466,15 +1591,19 @@ public class TeleportManager {
         private final int[] remaining;
         private final Runnable onComplete;
         private final RtpPerformanceReport report;
+        @Nullable
+        private final Runnable onAbort;
         private boolean finished;
 
         DelayedTeleportTask(Player player, Location destination, int[] remaining,
-                            Runnable onComplete, @Nullable RtpPerformanceReport report) {
+                            Runnable onComplete, @Nullable RtpPerformanceReport report,
+                            @Nullable Runnable onAbort) {
             this.player = player;
             this.destination = destination;
             this.remaining = remaining;
             this.onComplete = onComplete;
             this.report = report;
+            this.onAbort = onAbort;
         }
 
         void tick(@NotNull ScheduledTask scheduled) {
@@ -1487,7 +1616,7 @@ public class TeleportManager {
                 finished = true;
                 scheduled.cancel();
                 pendingTeleports.remove(player.getUniqueId());
-                beginTeleport(player, destination, onComplete, report);
+                beginTeleport(player, destination, onComplete, report, onAbort);
             } else {
                 MessageUtil.send(player, "teleport-countdown", remaining[0]);
                 showTitleCountdown(player, remaining[0]);
@@ -1506,6 +1635,7 @@ public class TeleportManager {
             PendingTeleport pending = pendingTeleports.remove(player.getUniqueId());
             if (pending != null) {
                 finishReport(pending, "cancelled");
+                runAbort(pending.onAbort());
             }
             DebugLog.log("teleport", "debug.teleport-offline", player.getName());
         }
@@ -1520,6 +1650,7 @@ public class TeleportManager {
     /**
      * Pending teleport record.
      */
-    private record PendingTeleport(ScheduledTask task, Location origin, @Nullable RtpPerformanceReport report) {
+    private record PendingTeleport(ScheduledTask task, Location origin, @Nullable RtpPerformanceReport report,
+                                   @Nullable Runnable onAbort) {
     }
 }

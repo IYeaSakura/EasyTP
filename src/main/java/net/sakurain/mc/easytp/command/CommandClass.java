@@ -53,7 +53,15 @@ public enum CommandClass {
     BUY_HOME("buyhome", List.of("buyhome")),
 
     /** World landmarks: {@code /swarp} and its subcommands. */
-    SWARP("swarp", List.of("swarp"));
+    SWARP("swarp", List.of("swarp")),
+
+    /**
+     * The paid broadcast: {@code /ctp <message>}.
+     *
+     * <p>Its own class because it can be disabled independently of player teleports — a server may
+     * want /tpa without a server-wide megaphone, or the other way round.</p>
+     */
+    CTP("ctp", List.of("ctp"));
 
     private final String configKey;
     private final List<String> commands;

@@ -33,7 +33,22 @@ public class GuiListener implements Listener {
     // so all three maps are concurrent.
     private static final Map<UUID, Integer> playerPage = new ConcurrentHashMap<>();
     private static final Map<UUID, String> editingHome = new ConcurrentHashMap<>();
-    private static final Map<UUID, String> pendingRename = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingRename> pendingRename = new ConcurrentHashMap<>();
+    private static final long RENAME_PROMPT_TTL_MS = 60_000L;
+
+    private record PendingRename(String homeName, long expiresAt) {
+        boolean isExpired() {
+            return System.currentTimeMillis() > expiresAt;
+        }
+    }
+    // Players currently viewing a home GUI. Clicks and drags in those views must be cancelled
+    // wholesale: cancelling only clicks on our own icon items let players shift-click or drag
+    // their inventory into the temporary chest, destroying the items when the view closed.
+    private static final java.util.Set<UUID> openViews = ConcurrentHashMap.newKeySet();
+
+    static void markOpen(@NotNull UUID uuid) {
+        openViews.add(uuid);
+    }
 
     public GuiListener(@NotNull EasyTPPlugin plugin, @NotNull TeleportManager teleportManager) {
         this.plugin = plugin;
@@ -98,6 +113,10 @@ public class GuiListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        if (!openViews.contains(player.getUniqueId())) {
+            return;
+        }
+        event.setCancelled(true);
 
         Inventory inventory = event.getClickedInventory();
         if (inventory == null) {
@@ -114,8 +133,6 @@ public class GuiListener implements Listener {
             return;
         }
 
-        event.setCancelled(true);
-
         if (guiType.equals(HomeIcon.GUI_TYPE_LIST)) {
             handleListClick(player, clicked, event);
         } else if (guiType.equals(HomeIcon.GUI_TYPE_EDIT)) {
@@ -123,6 +140,14 @@ public class GuiListener implements Listener {
         }
         // Anything else is the hidden edit marker. The click is already cancelled above and the
         // marker has no action of its own, so there is deliberately nothing to dispatch to.
+    }
+
+    @EventHandler
+    public void onInventoryDrag(@NotNull org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getWhoClicked() instanceof Player player
+                && openViews.contains(player.getUniqueId())) {
+            event.setCancelled(true);
+        }
     }
 
     private void handleListClick(@NotNull Player player, @NotNull ItemStack clicked, @NotNull InventoryClickEvent event) {
@@ -182,7 +207,8 @@ public class GuiListener implements Listener {
             player.closeInventory();
         } else if (HomeIcon.hasAction(plugin, clicked, "rename")) {
             if (homeName != null) {
-                pendingRename.put(player.getUniqueId(), homeName);
+                pendingRename.put(player.getUniqueId(),
+                        new PendingRename(homeName, System.currentTimeMillis() + RENAME_PROMPT_TTL_MS));
                 player.closeInventory();
                 MessageUtil.send(player, "home-gui-rename-prompt");
             }
@@ -205,7 +231,9 @@ public class GuiListener implements Listener {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
         }
-        editingHome.remove(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        openViews.remove(uuid);
+        editingHome.remove(uuid);
     }
 
     /**
@@ -215,6 +243,7 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onPlayerQuit(@NotNull PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
+        openViews.remove(playerId);
         editingHome.remove(playerId);
         pendingRename.remove(playerId);
         playerPage.remove(playerId);
@@ -223,10 +252,11 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onPlayerChat(@NotNull AsyncChatEvent event) {
         Player player = event.getPlayer();
-        String oldName = pendingRename.remove(player.getUniqueId());
-        if (oldName == null) {
+        PendingRename pending = pendingRename.remove(player.getUniqueId());
+        if (pending == null || pending.isExpired()) {
             return;
         }
+        String oldName = pending.homeName();
 
         event.setCancelled(true);
         String newName = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();

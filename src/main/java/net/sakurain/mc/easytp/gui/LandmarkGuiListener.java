@@ -11,6 +11,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -31,20 +32,47 @@ import java.util.concurrent.ConcurrentHashMap;
 public class LandmarkGuiListener implements Listener {
 
     private static final Map<UUID, Integer> page = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> blacklistPage = new ConcurrentHashMap<>();
+    private static final Map<UUID, String> blacklistEditing = new ConcurrentHashMap<>();
     private static final Map<UUID, String> editing = new ConcurrentHashMap<>();
     private static final Map<UUID, String> iconPicker = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingInput> pendingInput = new ConcurrentHashMap<>();
 
+    /**
+     * Players whose open inventory is one of ours.
+     *
+     * <p>The click handler used to act only on items carrying a landmark marker, which left
+     * shift-clicks from the player's own inventory unhandled: the item was pushed into a virtual
+     * chest that is discarded on close, so it was destroyed. Knowing that a landmark screen is open
+     * lets every click be cancelled, which is the only way to stop an insertion the marker cannot
+     * see.</p>
+     */
+    private static final java.util.Set<UUID> openViews = ConcurrentHashMap.newKeySet();
+
     private final EasyTPPlugin plugin;
     private final LandmarkManager landmarkManager;
+    private final LandmarkConfirmGui confirmGui;
 
     public LandmarkGuiListener(@NotNull EasyTPPlugin plugin, @NotNull LandmarkManager landmarkManager) {
         this.plugin = plugin;
         this.landmarkManager = landmarkManager;
+        this.confirmGui = new LandmarkConfirmGui(plugin);
+    }
+
+    static void markOpen(@NotNull UUID uuid) {
+        openViews.add(uuid);
     }
 
     static void setPage(@NotNull UUID uuid, int value) {
         page.put(uuid, value);
+    }
+
+    static void setBlacklistPage(@NotNull UUID uuid, int value) {
+        blacklistPage.put(uuid, value);
+    }
+
+    static void setBlacklistEditing(@NotNull UUID uuid, @NotNull String landmark) {
+        blacklistEditing.put(uuid, landmark);
     }
 
     static void setEditing(@NotNull UUID uuid, @NotNull String landmark) {
@@ -72,6 +100,13 @@ public class LandmarkGuiListener implements Listener {
             return;
         }
 
+        // Same reason, for the list, editor, help and confirmation screens: an item shift-clicked
+        // out of the player's inventory would land in a virtual chest nobody can reopen.
+        if (!openViews.contains(uuid)) {
+            return;
+        }
+        event.setCancelled(true);
+
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) {
             return;
@@ -80,12 +115,17 @@ public class LandmarkGuiListener implements Listener {
         if (guiType == null) {
             return;
         }
-        event.setCancelled(true);
 
         if (LandmarkIcon.GUI_TYPE_LIST.equals(guiType)) {
             handleListClick(player, clicked, event);
         } else if (LandmarkIcon.GUI_TYPE_EDIT.equals(guiType)) {
             handleEditClick(player, clicked);
+        } else if (LandmarkIcon.GUI_TYPE_HELP.equals(guiType)) {
+            handleHelpClick(player, clicked);
+        } else if (LandmarkIcon.GUI_TYPE_CONFIRM.equals(guiType)) {
+            handleConfirmClick(player, clicked);
+        } else if (LandmarkIcon.GUI_TYPE_BLACKLIST.equals(guiType)) {
+            handleBlacklistClick(player, clicked);
         }
     }
 
@@ -97,8 +137,9 @@ public class LandmarkGuiListener implements Listener {
                 player.closeInventory();
                 landmarkManager.teleport(player, name);
             } else if (event.isRightClick() && event.isShiftClick()) {
-                landmarkManager.delete(player, name);
-                player.closeInventory();
+                // Deleting used to happen right here. It is now one screen away: the entry stays
+                // clickable, but the destructive click asks first.
+                confirmGui.openDelete(player, name);
             } else if (event.isRightClick()) {
                 landmarkManager.openEdit(player, name);
             }
@@ -112,6 +153,71 @@ public class LandmarkGuiListener implements Listener {
             landmarkManager.openList(player, current + 1);
         } else if (LandmarkIcon.hasAction(plugin, clicked, "close")) {
             player.closeInventory();
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "create")) {
+            // The name is the one thing a GUI cannot supply, so the click hands off to chat and
+            // comes back to the editor once the row is written.
+            player.closeInventory();
+            pendingInput.put(player.getUniqueId(), new PendingInput("", InputKind.CREATE, 0));
+            MessageUtil.send(player, "swarp-prompt-create",
+                    net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
+                            "max", String.valueOf(net.sakurain.mc.easytp.util.NameValidator.MAX_LENGTH)));
+            MessageUtil.send(player, "swarp-prompt-cancel");
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "help")) {
+            landmarkManager.openHelp(player);
+        }
+    }
+
+    /**
+     * 黑名单管理界面的点击：条目为逐个移出，底部按钮为翻页、添加、清空与关闭。
+     */
+    private void handleBlacklistClick(@NotNull Player player, @NotNull ItemStack clicked) {
+        String landmark = blacklistEditing.get(player.getUniqueId());
+        if (landmark == null || landmark.isBlank()) {
+            player.closeInventory();
+            return;
+        }
+        String key = LandmarkIcon.readName(plugin, clicked);
+        if (key != null && !key.isBlank() && LandmarkIcon.hasAction(plugin, clicked, "remove_blacklist")) {
+            int current = blacklistPage.getOrDefault(player.getUniqueId(), 0);
+            landmarkManager.removeBlacklist(player, landmark, key,
+                    () -> landmarkManager.openBlacklist(player, landmark, current));
+            return;
+        }
+        int current = blacklistPage.getOrDefault(player.getUniqueId(), 0);
+        if (LandmarkIcon.hasAction(plugin, clicked, "prev_page")) {
+            landmarkManager.openBlacklist(player, landmark, Math.max(0, current - 1));
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "next_page")) {
+            landmarkManager.openBlacklist(player, landmark, current + 1);
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "close")) {
+            player.closeInventory();
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "blacklist_add")) {
+            player.closeInventory();
+            pendingInput.put(player.getUniqueId(), new PendingInput(landmark, InputKind.BLACKLIST_ADD, 0));
+            MessageUtil.send(player, "swarp-prompt-blacklist-add");
+            MessageUtil.send(player, "swarp-prompt-cancel");
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "blacklist_clear")) {
+            player.closeInventory();
+            pendingInput.put(player.getUniqueId(), new PendingInput(landmark, InputKind.BLACKLIST_CLEAR, 0));
+            MessageUtil.send(player, "swarp-prompt-blacklist-clear");
+            MessageUtil.send(player, "swarp-prompt-cancel");
+        }
+    }
+
+    private void handleHelpClick(@NotNull Player player, @NotNull ItemStack clicked) {
+        if (LandmarkIcon.hasAction(plugin, clicked, "help_back")) {
+            landmarkManager.openList(player, page.getOrDefault(player.getUniqueId(), 0));
+        }
+    }
+
+    private void handleConfirmClick(@NotNull Player player, @NotNull ItemStack clicked) {
+        String name = LandmarkIcon.readName(plugin, clicked);
+        if (LandmarkIcon.hasAction(plugin, clicked, "confirm_delete")) {
+            player.closeInventory();
+            if (name != null && !name.isBlank()) {
+                landmarkManager.delete(player, name);
+            }
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "confirm_cancel")) {
+            landmarkManager.openList(player, page.getOrDefault(player.getUniqueId(), 0));
         }
     }
 
@@ -151,8 +257,19 @@ public class LandmarkGuiListener implements Listener {
             MessageUtil.send(player, "swarp-prompt-heat");
             MessageUtil.send(player, "swarp-prompt-cancel");
         } else if (LandmarkIcon.hasAction(plugin, clicked, "delete")) {
-            landmarkManager.delete(player, landmark);
+            confirmGui.openDelete(player, landmark);
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "set_coords")) {
             player.closeInventory();
+            landmarkManager.resetLocation(player, landmark,
+                    () -> landmarkManager.openEdit(player, landmark));
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "transfer")) {
+            player.closeInventory();
+            pendingInput.put(player.getUniqueId(), new PendingInput(landmark, InputKind.TRANSFER, 0));
+            MessageUtil.send(player, "swarp-prompt-transfer");
+            MessageUtil.send(player, "swarp-prompt-cancel");
+        } else if (LandmarkIcon.hasAction(plugin, clicked, "blacklist")) {
+            player.closeInventory();
+            landmarkManager.openBlacklist(player, landmark, 0);
         } else if (LandmarkIcon.hasAction(plugin, clicked, "back")) {
             landmarkManager.openList(player, 0);
         }
@@ -188,6 +305,18 @@ public class LandmarkGuiListener implements Listener {
     }
 
     @EventHandler
+    public void onInventoryDrag(@NotNull InventoryDragEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        // 地标系列界面全是虚拟箱子：拖拽同样会把背包物品放进关闭即丢弃的容器里。
+        if (iconPicker.containsKey(uuid) || openViews.contains(uuid)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
     public void onInventoryClose(@NotNull InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
@@ -195,22 +324,30 @@ public class LandmarkGuiListener implements Listener {
         // The icon picker is keyed by its own map; closing it without choosing simply ends the
         // selection. The edit GUI keeps its landmark so a chat prompt can still resolve it.
         iconPicker.remove(player.getUniqueId());
+        openViews.remove(player.getUniqueId());
+        // Closing a chat-prompt flow (or opening another GUI while one was pending) must not leave
+        // the next public chat line to be swallowed as a landmark name.
+        pendingInput.remove(player.getUniqueId());
     }
 
     @EventHandler
     public void onPlayerQuit(@NotNull PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         page.remove(uuid);
+        blacklistPage.remove(uuid);
+        blacklistEditing.remove(uuid);
         editing.remove(uuid);
         iconPicker.remove(uuid);
         pendingInput.remove(uuid);
+        openViews.remove(uuid);
     }
 
     @EventHandler
     public void onPlayerChat(@NotNull AsyncChatEvent event) {
         Player player = event.getPlayer();
         PendingInput input = pendingInput.remove(player.getUniqueId());
-        if (input == null) {
+        if (input == null || input.isExpired()) {
+            // Expired prompt: let the message through as ordinary chat.
             return;
         }
         event.setCancelled(true);
@@ -219,10 +356,28 @@ public class LandmarkGuiListener implements Listener {
         player.getScheduler().run(plugin, task -> {
             if (text.equalsIgnoreCase("cancel")) {
                 MessageUtil.send(player, "swarp-prompt-cancelled");
-                landmarkManager.openEdit(player, input.landmark());
+                // A cancelled create has no landmark to go back to, so it returns to the list.
+                if (input.kind() == InputKind.CREATE) {
+                    landmarkManager.openList(player, 0);
+                } else if (input.kind() == InputKind.BLACKLIST_ADD
+                        || input.kind() == InputKind.BLACKLIST_CLEAR) {
+                    landmarkManager.openBlacklist(player, input.landmark(), 0);
+                } else {
+                    landmarkManager.openEdit(player, input.landmark());
+                }
                 return;
             }
             switch (input.kind()) {
+                case CREATE -> {
+                    if (!net.sakurain.mc.easytp.util.NameValidator.isValidLocationName(text)) {
+                        MessageUtil.send(player, "swarp-invalid-name");
+                        landmarkManager.openList(player, 0);
+                        return;
+                    }
+                    // Straight into the editor on success: a landmark with no icon, description or
+                    // fee is the default state, and the player is already in a menu frame of mind.
+                    landmarkManager.create(player, text, () -> landmarkManager.openEdit(player, text));
+                }
                 case LORE -> {
                     landmarkManager.setLore(player, input.landmark(), input.line(), text,
                             () -> landmarkManager.openEdit(player, input.landmark()));
@@ -247,6 +402,19 @@ public class LandmarkGuiListener implements Listener {
                     landmarkManager.buyHeat(player, input.landmark(), (int) Math.round(heat),
                             () -> landmarkManager.openEdit(player, input.landmark()));
                 }
+                case TRANSFER -> landmarkManager.transfer(player, input.landmark(), text,
+                        () -> landmarkManager.openList(player, 0));
+                case BLACKLIST_ADD -> landmarkManager.addBlacklist(player, input.landmark(), text,
+                        () -> landmarkManager.openBlacklist(player, input.landmark(), 0));
+                case BLACKLIST_CLEAR -> {
+                    if (!text.equalsIgnoreCase("confirm")) {
+                        MessageUtil.send(player, "swarp-prompt-cancelled");
+                        landmarkManager.openBlacklist(player, input.landmark(), 0);
+                        return;
+                    }
+                    landmarkManager.clearBlacklist(player, input.landmark(),
+                            () -> landmarkManager.openBlacklist(player, input.landmark(), 0));
+                }
             }
         }, null);
     }
@@ -263,11 +431,23 @@ public class LandmarkGuiListener implements Listener {
 
     /** What the next chat line will be used for. */
     private enum InputKind {
+        CREATE,
         LORE,
         PRICE,
-        HEAT
+        HEAT,
+        TRANSFER,
+        BLACKLIST_ADD,
+        BLACKLIST_CLEAR
     }
 
-    private record PendingInput(@NotNull String landmark, @NotNull InputKind kind, int line) {
+    private record PendingInput(@NotNull String landmark, @NotNull InputKind kind, int line, long expiresAt) {
+        PendingInput(@NotNull String landmark, @NotNull InputKind kind, int line) {
+            // Chat prompts time out so a forgotten prompt cannot swallow public chat indefinitely.
+            this(landmark, kind, line, System.currentTimeMillis() + 60_000L);
+        }
+
+        boolean isExpired() {
+            return System.currentTimeMillis() > expiresAt;
+        }
     }
 }

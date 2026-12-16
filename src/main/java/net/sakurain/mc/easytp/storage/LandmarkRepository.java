@@ -178,6 +178,69 @@ public class LandmarkRepository {
     }
 
     /**
+     * 更新地标坐标（仅所有者可在管理器校验后调用）。
+     */
+    public int updateLocation(long id, @NotNull String worldName, double x, double y, double z,
+                              float yaw, float pitch) throws SQLException {
+        String sql = "UPDATE easytp_landmarks SET world = ?, x = ?, y = ?, z = ?, yaw = ?, pitch = ?, "
+                + "updated_at = ? WHERE id = ?";
+        return databaseManager.withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, worldName);
+                statement.setDouble(2, x);
+                statement.setDouble(3, y);
+                statement.setDouble(4, z);
+                statement.setFloat(5, yaw);
+                statement.setFloat(6, pitch);
+                statement.setLong(7, System.currentTimeMillis());
+                statement.setLong(8, id);
+                return statement.executeUpdate();
+            }
+        });
+    }
+
+    /**
+     * 转让地标，并在同一事务内检查接收方的地标数量上限。
+     *
+     * @return 1 成功；-1 接收方达到上限；0 地标不存在或已不属于转出方
+     */
+    public int transfer(long id, @NotNull UUID fromOwner, @NotNull UUID toOwner,
+                        @Nullable String toName, int maxPerPlayer) throws SQLException {
+        return databaseManager.inTransaction(connection -> {
+            try (PreparedStatement check = connection.prepareStatement(
+                    "SELECT owner_uuid FROM easytp_landmarks WHERE id = ?")) {
+                check.setLong(1, id);
+                try (ResultSet result = check.executeQuery()) {
+                    if (!result.next() || !fromOwner.toString().equals(result.getString("owner_uuid"))) {
+                        return 0;
+                    }
+                }
+            }
+            if (maxPerPlayer > 0) {
+                try (PreparedStatement count = connection.prepareStatement(
+                        "SELECT COUNT(*) FROM easytp_landmarks WHERE owner_uuid = ?")) {
+                    count.setString(1, toOwner.toString());
+                    try (ResultSet result = count.executeQuery()) {
+                        if (result.next() && result.getInt(1) >= maxPerPlayer) {
+                            return -1;
+                        }
+                    }
+                }
+            }
+            String sql = "UPDATE easytp_landmarks SET owner_uuid = ?, owner_name = ?, updated_at = ? "
+                    + "WHERE id = ? AND owner_uuid = ?";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, toOwner.toString());
+                statement.setString(2, toName);
+                statement.setLong(3, System.currentTimeMillis());
+                statement.setLong(4, id);
+                statement.setString(5, fromOwner.toString());
+                return statement.executeUpdate() > 0 ? 1 : 0;
+            }
+        });
+    }
+
+    /**
      * Set the icon material name.
      *
      * @param id   the row id

@@ -46,6 +46,38 @@ public class BackHistory {
     }
 
     /**
+     * Current teleport origin, used to restore state when a teleport never actually happens.
+     */
+    @Nullable
+    public BackPoint originOf(@NotNull UUID player) {
+        return origins.get(player);
+    }
+
+    /**
+     * Current death return point, used to restore state when a teleport is rejected.
+     */
+    @Nullable
+    public BackPoint deathOf(@NotNull UUID player) {
+        return deaths.get(player);
+    }
+
+    /**
+     * Restore both return points to a previously captured snapshot.
+     */
+    public void restore(@NotNull UUID player, @Nullable BackPoint origin, @Nullable BackPoint death) {
+        if (origin == null) {
+            origins.remove(player);
+        } else {
+            origins.put(player, origin);
+        }
+        if (death == null) {
+            deaths.remove(player);
+        } else {
+            deaths.put(player, death);
+        }
+    }
+
+    /**
      * Remember where the player died.
      *
      * @param player the player

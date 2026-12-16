@@ -212,11 +212,11 @@ public final class GriefPreventionClaimGuard implements ClaimGuard {
             UUID owner = ownerReader.read(claim);
             return owner != null && owner.equals(player.getUniqueId());
         } catch (ReflectiveOperationException | RuntimeException e) {
-            // Fail open, like every other lookup here: refusing the feature outright because a
-            // private field was renamed would be a worse outage than a landmark in the wrong place,
-            // which an administrator can still delete.
+            // Fail closed here: reporting "owner" on a broken lookup would let every player manage
+            // (and delete) every landmark in a loaded claim. A broken reflection path blocks new
+            // management operations rather than opening a permission bypass.
             reportLookupFailure(e);
-            return true;
+            return false;
         }
     }
 

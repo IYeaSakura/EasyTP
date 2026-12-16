@@ -59,6 +59,7 @@ public class HomeEditGui {
         inventory.setItem(GUI_SIZE - 1, HomeIcon.createEditMarker(plugin, home));
 
         player.openInventory(inventory);
+        GuiListener.markOpen(player.getUniqueId());
         GuiListener.setEditingHome(player.getUniqueId(), home.name());
     }
 }

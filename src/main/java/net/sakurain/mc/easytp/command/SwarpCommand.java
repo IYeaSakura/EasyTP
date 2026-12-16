@@ -22,7 +22,7 @@ import java.util.Locale;
 public class SwarpCommand implements CommandExecutor {
 
     private static final List<String> SUBCOMMANDS =
-            List.of("help", "create", "delete", "edit", "icon", "lore", "price", "buyheat");
+            List.of("help", "create", "delete", "edit", "icon", "lore", "price", "buyheat", "blacklist");
 
     private final LandmarkManager landmarkManager;
 
@@ -45,7 +45,9 @@ public class SwarpCommand implements CommandExecutor {
         String sub = args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "help" -> {
-                MessageUtil.send(player, "swarp-usage");
+                // Printed command syntax never mentioned that right-click edits and
+                // shift-right-click deletes; the in-menu explanation does.
+                landmarkManager.openHelp(player);
                 return true;
             }
             case "create" -> {
@@ -122,6 +124,14 @@ public class SwarpCommand implements CommandExecutor {
                     return true;
                 }
                 landmarkManager.buyHeat(player, args[1], (int) Math.round(heat), null);
+                return true;
+            }
+            case "blacklist" -> {
+                if (args.length < 2) {
+                    MessageUtil.send(player, "swarp-usage");
+                    return true;
+                }
+                landmarkManager.openBlacklist(player, args[1], 0);
                 return true;
             }
             default -> {

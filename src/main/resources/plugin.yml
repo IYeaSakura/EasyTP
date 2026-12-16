@@ -85,11 +85,15 @@ commands:
     permission: easytp.command.buyhome
   swarp:
     description: 世界地标：创建、传送与维护
-    usage: /swarp [name|create|edit|delete|lore|price|buyheat|help]
+    usage: /swarp [name|create|edit|delete|lore|price|buyheat|blacklist <name>|help]
     permission: easytp.command.swarp
+  ctp:
+    description: 花金币向全服广播，任何人点【点击传送】即可传送到你发送时所在的位置
+    usage: /ctp <message>
+    permission: easytp.command.ctp
   easytp:
     description: EasyTP 管理命令
-    usage: /easytp reload | /easytp migrate-essentials [dry-run]
+    usage: /easytp info | /easytp reload | /easytp migrate-essentials [dry-run]
     # 命令级门禁：没有 easytp.admin.access 的玩家既看不到这条命令，也执行不了它。
     # 门禁节点本身不授予任何子操作；真正决定能做什么的是两个细粒度节点
     # （easytp.admin.reload / easytp.admin.migrate），它们把门禁节点列为 child，
@@ -148,6 +152,9 @@ permissions:
   easytp.command.swarp:
     description: 使用 /swarp 系列命令
     default: true
+  easytp.command.ctp:
+    description: 使用 /ctp 付费广播
+    default: true
   easytp.command.swarp.admin:
     description: 无视地标的所有者限制与创建费用（可编辑/删除任意地标）
     default: op
@@ -166,6 +173,7 @@ permissions:
     default: op
     children:
       easytp.admin.access: true
+      easytp.admin.info: true
       easytp.admin.reload: true
       easytp.admin.migrate: true
       easytp.admin.bypass-claims: true
@@ -175,6 +183,11 @@ permissions:
   easytp.admin.access:
     description: 允许使用 /easytp 管理命令（命令级门禁）
     default: op
+  easytp.admin.info:
+    description: 允许执行 /easytp info（查看经济挂钩与服务器诊断信息）
+    default: op
+    children:
+      easytp.admin.access: true
   easytp.admin.reload:
     description: 允许执行 /easytp reload
     default: op

@@ -19,15 +19,21 @@ import java.util.concurrent.atomic.LongAdder;
  * far the spiral generator roams. Evicted cells are reloaded from the database on demand,
  * which trades repeat lookups for memory but never costs correctness.</p>
  *
- * <p>{@link RegionState#UNKNOWN} is deliberately never cached: the generator probes far
- * more cells than it ever resolves, and a negative result carries no information worth
- * keeping.</p>
+ * <p>{@link RegionState#UNKNOWN} gets only a short negative-cache TTL: probes far outnumber
+ * resolved cells, and without it every candidate probe hits SQLite. The TTL keeps repeated probes
+ * from hammering the database while still allowing later terrain changes to be discovered.</p>
  */
 public class SpatialMemory {
+
+    /** How long an UNKNOWN cell result stays cached before the database is consulted again. */
+    private static final long UNKNOWN_TTL_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+    private static final int UNKNOWN_CACHE_CAP = 16384;
 
     private final RtpStorage storage;
     private final int cellSize;
     private final Map<String, RegionState> cache;
+    /** Negative-cache entries: key -> nanoTime at which the UNKNOWN result expires. */
+    private final Map<String, Long> unknownCache = new java.util.concurrent.ConcurrentHashMap<>();
     // Diagnostics. LongAdder updates are cheap enough to leave unconditional, so the numbers are
     // already meaningful the moment debug is switched on.
     private final LongAdder hits = new LongAdder();
@@ -67,6 +73,14 @@ public class SpatialMemory {
             hits.increment();
             return cached;
         }
+        Long unknownUntil = unknownCache.get(key);
+        if (unknownUntil != null) {
+            if (System.nanoTime() < unknownUntil) {
+                hits.increment();
+                return RegionState.UNKNOWN;
+            }
+            unknownCache.remove(key, unknownUntil);
+        }
         misses.increment();
 
         // A state that is queued for the database but not yet flushed must win over the
@@ -74,6 +88,7 @@ public class SpatialMemory {
         RegionState pending = storage.peekPendingRegionState(world, cellX, cellZ);
         if (pending != null) {
             cache.putIfAbsent(key, pending);
+            unknownCache.remove(key);
             return pending;
         }
 
@@ -81,6 +96,16 @@ public class SpatialMemory {
         if (loaded != RegionState.UNKNOWN) {
             // Do not clobber a newer state stored concurrently while we were reading.
             cache.putIfAbsent(key, loaded);
+            unknownCache.remove(key);
+        } else {
+            if (unknownCache.size() >= UNKNOWN_CACHE_CAP) {
+                long now = System.nanoTime();
+                unknownCache.entrySet().removeIf(e -> e.getValue() <= now);
+                if (unknownCache.size() >= UNKNOWN_CACHE_CAP) {
+                    unknownCache.clear();
+                }
+            }
+            unknownCache.put(key, System.nanoTime() + UNKNOWN_TTL_NANOS);
         }
         return loaded;
     }
@@ -113,6 +138,7 @@ public class SpatialMemory {
         int cellX = cell(blockX);
         int cellZ = cell(blockZ);
         cache.put(cacheKey(world.getName(), cellX, cellZ), state);
+        unknownCache.remove(cacheKey(world.getName(), cellX, cellZ));
         storage.queueRegionState(world.getName(), cellX, cellZ, state);
     }
 

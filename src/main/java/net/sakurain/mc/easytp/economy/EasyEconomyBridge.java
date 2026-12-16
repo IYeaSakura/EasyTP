@@ -32,6 +32,8 @@ public final class EasyEconomyBridge implements EconomyBridge {
     private final Method has;
     private final Method withdraw;
     private final Method deposit;
+    @Nullable
+    private final Method depositWithMailbox;
     private final Method format;
 
     private final AtomicBoolean failureReported = new AtomicBoolean();
@@ -39,6 +41,7 @@ public final class EasyEconomyBridge implements EconomyBridge {
     private EasyEconomyBridge(@NotNull Object internal, boolean delegatesToVault,
                               @NotNull Method getBalance, @NotNull Method has,
                               @NotNull Method withdraw, @NotNull Method deposit,
+                              @Nullable Method depositWithMailbox,
                               @NotNull Method format) {
         this.internal = internal;
         this.easyEconomyDelegatesToVault = delegatesToVault;
@@ -46,6 +49,7 @@ public final class EasyEconomyBridge implements EconomyBridge {
         this.has = has;
         this.withdraw = withdraw;
         this.deposit = deposit;
+        this.depositWithMailbox = depositWithMailbox;
         this.format = format;
     }
 
@@ -81,14 +85,51 @@ public final class EasyEconomyBridge implements EconomyBridge {
                 return null;
             }
             Class<?> type = provider.getClass();
+            Method withMailbox = null;
+            try {
+                withMailbox = resolve(type, "depositWithMailbox", UUID.class, double.class, String.class);
+            } catch (NoSuchMethodException ignored) {
+                // 旧版 EasyEconomy 没有信箱入账 API：退回普通 depositAmount
+            }
             return new EasyEconomyBridge(provider, delegates,
                     resolve(type, "getBalance", UUID.class),
                     resolve(type, "has", UUID.class, double.class),
                     resolve(type, "withdraw", UUID.class, double.class, String.class),
                     resolve(type, "deposit", UUID.class, double.class, String.class),
+                    withMailbox,
                     resolve(type, "format", double.class));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ConsoleLog.warn("economy.easyeconomy-hook-failed", String.valueOf(e));
+            return null;
+        }
+    }
+
+    /**
+     * 仅用于诊断：读取 EasyEconomy 当前实际使用的经济来源名称。
+     *
+     * @return 例如 {@code VAULT:EssentialsX Economy} 或 {@code INTERNAL (...)}；未安装 EasyEconomy 时返回 {@code null}
+     */
+    @Nullable
+    public static String activeProviderName() {
+        Plugin easyEconomy = Bukkit.getPluginManager().getPlugin("EasyEconomy");
+        if (easyEconomy == null) {
+            return null;
+        }
+        try {
+            Object service = easyEconomy.getClass().getMethod("getEconomy").invoke(easyEconomy);
+            if (service == null) {
+                return null;
+            }
+            Object provider = service.getClass().getMethod("provider").invoke(service);
+            if (provider == null) {
+                return null;
+            }
+            Object name = provider.getClass().getMethod("name").invoke(provider);
+            if (name instanceof String text && !text.isBlank()) {
+                return text;
+            }
+            return provider.getClass().getSimpleName();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             return null;
         }
     }
@@ -157,17 +198,44 @@ public final class EasyEconomyBridge implements EconomyBridge {
 
     @Override
     public boolean deposit(@NotNull UUID uuid, double amount, @NotNull String reason) {
+        return depositAmount(uuid, amount, reason) > 0;
+    }
+
+    @Override
+    public double depositAmount(@NotNull UUID uuid, double amount, @NotNull String reason) {
         if (amount <= 0) {
-            return false;
+            return 0;
         }
         try {
             // EasyEconomy returns the amount actually deposited, not a boolean.
             Object value = deposit.invoke(internal, uuid, amount, reason);
-            return value instanceof Number number && number.doubleValue() > 0;
+            if (value instanceof Number number) {
+                return Math.max(0, Math.min(amount, number.doubleValue()));
+            }
         } catch (ReflectiveOperationException | RuntimeException e) {
             reportFailure(e);
-            return false;
         }
+        return 0;
+    }
+
+    @Override
+    public double credit(@NotNull UUID uuid, double amount, @NotNull String reason) {
+        if (amount <= 0) {
+            return 0;
+        }
+        if (depositWithMailbox != null) {
+            try {
+                Object value = depositWithMailbox.invoke(internal, uuid, amount, reason);
+                if (value instanceof Number number) {
+                    return Math.max(0, Math.min(amount, number.doubleValue()));
+                }
+                return 0;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                reportFailure(e);
+                return 0;
+            }
+        }
+        return depositAmount(uuid, amount, reason);
     }
 
     @NotNull

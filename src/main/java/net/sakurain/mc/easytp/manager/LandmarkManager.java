@@ -4,9 +4,12 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.sakurain.mc.easytp.EasyTPPlugin;
 import net.sakurain.mc.easytp.economy.EconomyBridge;
+import net.sakurain.mc.easytp.gui.LandmarkBlacklistGui;
 import net.sakurain.mc.easytp.gui.LandmarkEditGui;
+import net.sakurain.mc.easytp.gui.LandmarkHelpGui;
 import net.sakurain.mc.easytp.gui.LandmarkListGui;
 import net.sakurain.mc.easytp.integration.ClaimGuard;
+import net.sakurain.mc.easytp.storage.LandmarkBlacklistRepository;
 import net.sakurain.mc.easytp.storage.LandmarkData;
 import net.sakurain.mc.easytp.storage.LandmarkHeatRepository;
 import net.sakurain.mc.easytp.storage.LandmarkRepository;
@@ -25,7 +28,10 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -56,16 +62,24 @@ public class LandmarkManager {
     private final TeleportManager teleportManager;
     private final LandmarkListGui listGui;
     private final LandmarkEditGui editGui;
+    private final LandmarkHelpGui helpGui;
+    private final LandmarkBlacklistRepository blacklistRepository;
+    private final LandmarkBlacklistGui blacklistGui;
 
     /** Name snapshot for tab completion, refreshed after every mutation. */
     private volatile List<String> names = List.of();
     private volatile ScheduledTask decayTask;
+    /** 地标黑名单缓存：landmarkId -> 玩家键（UUID 字符串或 name:小写玩家名）。 */
+    private volatile java.util.Map<Long, Set<String>> blacklistKeysByLandmark = java.util.Map.of();
 
     public LandmarkManager(@NotNull EasyTPPlugin plugin, @NotNull LandmarkRepository repository,
                            @NotNull LandmarkHeatRepository heatRepository, @NotNull MetaRepository metaRepository,
                            @NotNull DbExecutor dbExecutor, @NotNull EconomyBridge economy,
                            @NotNull ClaimGuard claimGuard, @NotNull TeleportManager teleportManager,
-                           @NotNull LandmarkListGui listGui, @NotNull LandmarkEditGui editGui) {
+                           @NotNull LandmarkListGui listGui, @NotNull LandmarkEditGui editGui,
+                           @NotNull LandmarkHelpGui helpGui,
+                           @NotNull LandmarkBlacklistRepository blacklistRepository,
+                           @NotNull LandmarkBlacklistGui blacklistGui) {
         this.plugin = plugin;
         this.repository = repository;
         this.heatRepository = heatRepository;
@@ -76,6 +90,9 @@ public class LandmarkManager {
         this.teleportManager = teleportManager;
         this.listGui = listGui;
         this.editGui = editGui;
+        this.helpGui = helpGui;
+        this.blacklistRepository = blacklistRepository;
+        this.blacklistGui = blacklistGui;
     }
 
     // region Configuration
@@ -85,7 +102,7 @@ public class LandmarkManager {
     }
 
     private double createCost() {
-        return Math.max(0, plugin.getConfig().getDouble("swarp.create-cost", 20000));
+        return nonNegativeDouble("swarp.create-cost", 20000);
     }
 
     private int maxPerPlayer() {
@@ -97,7 +114,16 @@ public class LandmarkManager {
     }
 
     private double buyPricePerHundred() {
-        return Math.max(0, plugin.getConfig().getDouble("swarp.heat.buy-price-per-100", 1000));
+        return nonNegativeDouble("swarp.heat.buy-price-per-100", 1000);
+    }
+
+    /**
+     * 读取非负配置金额；NaN / Infinity 会让 {@code Math.max(0, v)} 仍返回 NaN 并让付费功能变免费，
+     * 因此统一回退到默认值。
+     */
+    private double nonNegativeDouble(String path, double defaultValue) {
+        double value = plugin.getConfig().getDouble(path, defaultValue);
+        return Double.isFinite(value) ? Math.max(0, value) : defaultValue;
     }
 
     private int heatPerTeleport() {
@@ -113,6 +139,7 @@ public class LandmarkManager {
      */
     public void reload() {
         refreshNames();
+        refreshBlacklist();
         restartDecayTask();
         ConsoleLog.info("swarp.loaded", enabled() ? "on" : "off", createCost(),
                 maxPerPlayer(), heatPerTeleport(), dailyHeatBudget());
@@ -154,6 +181,23 @@ public class LandmarkManager {
             publishNames(landmarks);
             teleportManager.runOnPlayer(player, () -> listGui.open(player, landmarks, page));
         });
+    }
+
+    /**
+     * Open the explanation screen.
+     *
+     * <p>{@code /swarp help} used to print eight lines of command syntax. The menu answers the same
+     * question without asking the player to read a command list, and it is the only way to discover
+     * the right-click and shift-right-click rules from inside the inventory.</p>
+     *
+     * @param player the player
+     */
+    public void openHelp(@NotNull Player player) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        helpGui.open(player);
     }
 
     /**
@@ -209,6 +253,22 @@ public class LandmarkManager {
      * @param name   the landmark name
      */
     public void create(@NotNull Player player, @NotNull String name) {
+        create(player, name, null);
+    }
+
+    /**
+     * Create a landmark, then hand control back to the caller.
+     *
+     * <p>The {@code afterSuccess} hook exists for the GUI route: the player typed the name into
+     * chat, and on success belongs back in the editor for the landmark they just paid for. It runs
+     * on the player's thread after the row is written, which is also the only place an inventory may
+     * be opened on Folia.</p>
+     *
+     * @param player       the creator
+     * @param name         the landmark name
+     * @param afterSuccess run on the player's thread once the row exists, or {@code null}
+     */
+    public void create(@NotNull Player player, @NotNull String name, @Nullable Runnable afterSuccess) {
         if (!enabled()) {
             MessageUtil.send(player, "feature-disabled");
             return;
@@ -248,37 +308,46 @@ public class LandmarkManager {
         // Charged before the insert, refunded if the insert is refused. The alternative — insert
         // first and charge afterwards — would let a player create a landmark with no money whenever
         // the economy call fails.
-        boolean charged = cost > 0 && !bypassCost
-                && economy.withdraw(uuid, cost, "create landmark " + name);
+        boolean needsCharge = cost > 0 && !bypassCost;
+        boolean charged = needsCharge && economy.withdraw(uuid, cost, "create landmark " + name);
+        if (needsCharge && !charged) {
+            // 余额预检通过但实际扣款失败（外部经济插件报错/账户不可用）时必须中止创建，
+            // 否则地标会被免费创建。
+            MessageUtil.send(player, "swarp-withdraw-failed");
+            return;
+        }
 
         dbExecutor.execute(() -> {
             long id;
             try {
                 id = repository.insert(draft, maxPerPlayer());
             } catch (java.sql.SQLIntegrityConstraintViolationException duplicate) {
-                refund(uuid, cost, charged);
+                refund(player, uuid, cost, charged);
                 teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-name-exists",
                         Placeholder.unparsed("name", name)));
                 return;
             } catch (Exception e) {
                 ConsoleLog.severe("swarp.create-failed", e.getMessage());
-                refund(uuid, cost, charged);
+                refund(player, uuid, cost, charged);
                 teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                 return;
             }
             if (id < 0) {
-                refund(uuid, cost, charged);
+                refund(player, uuid, cost, charged);
                 teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-limit-reached",
                         Placeholder.unparsed("max", String.valueOf(maxPerPlayer()))));
                 return;
             }
-            refreshNames();
-            teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-created",
-                    Placeholder.unparsed("name", name),
-                    MessageUtil.coord("x", location.getX()),
-                    MessageUtil.coord("y", location.getY()),
-                    MessageUtil.coord("z", location.getZ()),
-                    Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost)))));
+            addName(name);
+            teleportManager.runOnPlayer(player, () -> {
+                MessageUtil.send(player, "swarp-created",
+                        Placeholder.unparsed("name", name),
+                        MessageUtil.coord("x", location.getX()),
+                        MessageUtil.coord("y", location.getY()),
+                        MessageUtil.coord("z", location.getZ()),
+                        Placeholder.component("price", MessageUtil.parseRaw(economy.format(cost))));
+                runIfPresent(afterSuccess);
+            });
         });
     }
 
@@ -326,12 +395,14 @@ public class LandmarkManager {
             dbExecutor.execute(() -> {
                 try {
                     repository.delete(landmark.id());
+                    blacklistRepository.deleteByLandmark(landmark.id());
+                    forgetLandmarkBlacklist(landmark.id());
                 } catch (Exception e) {
                     ConsoleLog.severe("swarp.delete-failed", e.getMessage());
                     teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                     return;
                 }
-                refreshNames();
+                removeName(landmark.name());
                 teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-deleted",
                         Placeholder.unparsed("name", landmark.name())));
             });
@@ -360,8 +431,14 @@ public class LandmarkManager {
         if (!teleportManager.checkDimension(player, "swarp")) {
             return;
         }
-        load(player, name, landmark -> startTeleport(player, landmark),
-                () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+        load(player, name, landmark -> {
+            if (!landmark.isOwnedBy(player.getUniqueId())
+                    && isBlacklistedFor(player, landmark.id())) {
+                MessageUtil.send(player, "swarp-blacklisted");
+                return;
+            }
+            startTeleport(player, landmark);
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
     }
 
     private void startTeleport(@NotNull Player player, @NotNull LandmarkData landmark) {
@@ -390,34 +467,71 @@ public class LandmarkManager {
                                 MessageUtil.parseRaw(economy.format(economy.balance(player.getUniqueId())))));
                 return;
             }
+            // Take the fee up front. Charging only after arrival let a player who spent the money
+            // during the countdown arrive for free. If the trip is aborted (moved, damaged, quits
+            // or teleport fails) the abort callback refunds it.
+            if (!economy.withdraw(player.getUniqueId(), price, "landmark " + landmark.name())) {
+                MessageUtil.send(player, "swarp-payment-failed");
+                return;
+            }
         }
+        final boolean prepaid = price > 0 && !selfVisit;
         MessageUtil.send(player, "swarp-teleporting", Placeholder.unparsed("name", landmark.name()));
         teleportManager.startDelayedTeleport(player, destination, "swarp",
-                () -> onArrived(player, landmark));
+                () -> onArrived(player, landmark, prepaid),
+                null,
+                () -> {
+                    if (prepaid) {
+                        refundLandmark(player, price, "refund landmark " + landmark.name());
+                    }
+                });
     }
 
     /**
      * Charge the fee, announce the arrival and award heat.
      */
-    private void onArrived(@NotNull Player player, @NotNull LandmarkData landmark) {
+    private void onArrived(@NotNull Player player, @NotNull LandmarkData landmark, boolean prepaid) {
         teleportManager.setCooldown(player, "swarp");
         // The owner travelling to their own landmark pays nothing: a transfer to oneself is not a
         // transfer, and charging it would either fail or silently burn the fee.
         boolean selfVisit = landmark.isOwnedBy(player.getUniqueId());
         double price = landmark.price();
-        if (price > 0 && !selfVisit && economy.isActive()) {
-            if (economy.transfer(player.getUniqueId(), landmark.ownerUuid(), price,
-                    "landmark " + landmark.name())) {
-                notifyOwner(landmark, player.getName(), price);
+        if (prepaid && price > 0 && !selfVisit) {
+            if (economy.isActive()) {
+                double credited = economy.credit(landmark.ownerUuid(), price, "landmark visit " + landmark.name());
+                double shortfall = Math.max(0.0, price - credited);
+                if (credited > 0.000001) {
+                    notifyOwner(landmark, player.getName(), credited);
+                }
+                if (shortfall > 0.000001) {
+                    // 余额上限未入账的部分退回访客，避免部分金额蒸发
+                    refundLandmark(player, shortfall, "refund landmark payment " + landmark.name());
+                }
+                if (credited <= 0.000001) {
+                    MessageUtil.send(player, "swarp-payment-failed");
+                }
             } else {
-                // The balance was there when the countdown started but is gone now. The player is
-                // already standing at the destination; failing the trip at this point would be
-                // worse than eating the fee.
-                MessageUtil.send(player, "swarp-payment-failed");
+                refundLandmark(player, price, "refund landmark " + landmark.name());
             }
         }
         MessageUtil.send(player, "swarp-arrived", Placeholder.unparsed("name", landmark.name()));
         grantHeat(player, landmark);
+    }
+
+    /**
+     * Refund a landmark fee without depending on the thread that cancelled the teleport.
+     */
+    private void refundLandmark(@NotNull Player player, double amount, @NotNull String reason) {
+        if (amount <= 0) {
+            return;
+        }
+        Runnable deliver = () -> {
+            double credited = economy.credit(player.getUniqueId(), amount, reason);
+            if (credited < amount - 0.000001) {
+                ConsoleLog.warn("swarp.refund-failed", String.valueOf(amount - credited));
+            }
+        };
+        player.getScheduler().run(plugin, scheduled -> deliver.run(), deliver::run);
     }
 
     private void notifyOwner(@NotNull LandmarkData landmark, @NotNull String visitor, double price) {
@@ -428,7 +542,7 @@ public class LandmarkManager {
         owner.getScheduler().run(plugin, task -> MessageUtil.send(owner, "swarp-payment-received",
                 Placeholder.unparsed("player", visitor),
                 Placeholder.unparsed("name", landmark.name()),
-                Placeholder.component("amount", MessageUtil.parseRaw(economy.format(price)))));
+                Placeholder.component("amount", MessageUtil.parseRaw(economy.format(price)))), null);
     }
 
     /**
@@ -467,7 +581,6 @@ public class LandmarkManager {
                 ConsoleLog.warn("swarp.heat-failed", e.getMessage());
                 return;
             }
-            refreshNames();
             teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-heat-gained",
                     Placeholder.unparsed("heat", String.valueOf(granted)),
                     Placeholder.unparsed("name", name),
@@ -636,11 +749,10 @@ public class LandmarkManager {
                     repository.addHeat(landmark.id(), heat);
                 } catch (Exception e) {
                     ConsoleLog.severe("swarp.heat-failed", e.getMessage());
-                    economy.deposit(player.getUniqueId(), cost, "refund heat " + name);
+                    refund(player, player.getUniqueId(), cost, true);
                     teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                     return;
                 }
-                refreshNames();
                 teleportManager.runOnPlayer(player, () -> {
                     MessageUtil.send(player, "swarp-heat-bought",
                             Placeholder.unparsed("heat", String.valueOf(heat)),
@@ -679,7 +791,6 @@ public class LandmarkManager {
                     teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
                     return;
                 }
-                refreshNames();
                 teleportManager.runOnPlayer(player, () -> onSuccess.accept(landmark));
             });
         }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
@@ -699,6 +810,350 @@ public class LandmarkManager {
     private boolean mayManage(@NotNull Player player, @NotNull LandmarkData landmark) {
         return landmark.isOwnedBy(player.getUniqueId())
                 || player.hasPermission("easytp.command.swarp.admin");
+    }
+
+    /**
+     * 将地标坐标重置为玩家当前所在位置。只有地标所有者本人可以操作。
+     */
+    public void resetLocation(@NotNull Player player, @NotNull String name, @Nullable Runnable afterSuccess) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        load(player, name, landmark -> {
+            if (!landmark.isOwnedBy(player.getUniqueId())) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            if (!claimAllowsCreation(player)) {
+                return;
+            }
+            Location location = player.getLocation().clone();
+            org.bukkit.World world = location.getWorld();
+            if (world == null) {
+                MessageUtil.send(player, "swarp-world-unloaded");
+                return;
+            }
+            final String worldName = world.getName();
+            final double x = location.getX();
+            final double y = location.getY();
+            final double z = location.getZ();
+            final float yaw = location.getYaw();
+            final float pitch = location.getPitch();
+            final String landmarkName = landmark.name();
+            dbExecutor.execute(() -> {
+                try {
+                    repository.updateLocation(landmark.id(), worldName, x, y, z, yaw, pitch);
+                } catch (Exception e) {
+                    ConsoleLog.severe("swarp.update-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                teleportManager.runOnPlayer(player, () -> {
+                    MessageUtil.send(player, "swarp-coords-updated",
+                            Placeholder.unparsed("name", landmarkName),
+                            MessageUtil.coord("x", x),
+                            MessageUtil.coord("y", y),
+                            MessageUtil.coord("z", z));
+                    runIfPresent(afterSuccess);
+                });
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    /**
+     * 转让地标给另一名在线玩家。只有地标所有者本人可以操作，
+     * 且接收方地标数量达到上限时拒绝转让。
+     */
+    public void transfer(@NotNull Player player, @NotNull String name, @NotNull String targetName,
+                         @Nullable Runnable afterSuccess) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        load(player, name, landmark -> {
+            if (!landmark.isOwnedBy(player.getUniqueId())) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            String query = targetName.trim();
+            Player target = Bukkit.getPlayerExact(query);
+            if (target == null) {
+                MessageUtil.send(player, "swarp-transfer-target-offline",
+                        Placeholder.unparsed("player", query));
+                return;
+            }
+            if (target.getUniqueId().equals(player.getUniqueId())) {
+                MessageUtil.send(player, "swarp-transfer-self");
+                return;
+            }
+            final UUID fromUuid = player.getUniqueId();
+            final UUID toUuid = target.getUniqueId();
+            final String toName = target.getName();
+            final String fromName = player.getName();
+            final String landmarkName = landmark.name();
+            final int max = maxPerPlayer();
+            dbExecutor.execute(() -> {
+                int outcome;
+                try {
+                    outcome = repository.transfer(landmark.id(), fromUuid, toUuid, toName, max);
+                } catch (Exception e) {
+                    ConsoleLog.severe("swarp.update-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                if (outcome == -1) {
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-transfer-limit",
+                            Placeholder.unparsed("player", toName),
+                            Placeholder.unparsed("max", String.valueOf(max))));
+                    return;
+                }
+                if (outcome == 0) {
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "swarp-transfer-failed"));
+                    return;
+                }
+                teleportManager.runOnPlayer(player, () -> {
+                    MessageUtil.send(player, "swarp-transferred",
+                            Placeholder.unparsed("name", landmarkName),
+                            Placeholder.unparsed("player", toName));
+                    runIfPresent(afterSuccess);
+                });
+                target.getScheduler().run(plugin, task -> MessageUtil.send(target, "swarp-transfer-received",
+                        Placeholder.unparsed("name", landmarkName),
+                        Placeholder.unparsed("player", fromName)), null);
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    // endregion
+
+    // region Landmark blacklist
+
+    /**
+     * 该玩家是否在该地标的黑名单中（按 UUID 与玩家名两种键匹配）。
+     */
+    public boolean isBlacklistedFor(@NotNull Player player, long landmarkId) {
+        Set<String> keys = blacklistKeysByLandmark.get(landmarkId);
+        if (keys == null || keys.isEmpty()) {
+            return false;
+        }
+        return keys.contains(player.getUniqueId().toString())
+                || keys.contains("name:" + player.getName().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * 打开指定地标的黑名单管理界面（地标所有者或管理员）。
+     */
+    public void openBlacklist(@NotNull Player player, @NotNull String name, int page) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        load(player, name, landmark -> {
+            if (!mayManage(player, landmark)) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            dbExecutor.execute(() -> {
+                List<LandmarkBlacklistRepository.Entry> entries;
+                try {
+                    entries = blacklistRepository.findByLandmark(landmark.id());
+                } catch (Exception e) {
+                    ConsoleLog.warn("swarp.load-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                publishLandmarkBlacklist(landmark.id(), entries);
+                teleportManager.runOnPlayer(player, () ->
+                        blacklistGui.open(player, landmark.name(), entries, page));
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    /**
+     * 将玩家名或 UUID 加入指定地标的黑名单（仅地标所有者或管理员）。
+     */
+    public void addBlacklist(@NotNull Player player, @NotNull String name, @NotNull String input,
+                             @Nullable Runnable afterSuccess) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        String text = input.trim();
+        if (text.isEmpty()) {
+            MessageUtil.send(player, "swarp-blacklist-invalid");
+            runIfPresent(afterSuccess);
+            return;
+        }
+        UUID resolved = null;
+        try {
+            resolved = UUID.fromString(text);
+        } catch (IllegalArgumentException ignored) {
+            Player online = Bukkit.getPlayerExact(text);
+            if (online != null) {
+                resolved = online.getUniqueId();
+            }
+        }
+        final String key;
+        final String display;
+        if (resolved != null) {
+            key = resolved.toString();
+            Player online = Bukkit.getPlayer(resolved);
+            display = online != null ? online.getName() : text;
+        } else {
+            key = "name:" + text.toLowerCase(Locale.ROOT);
+            display = text;
+        }
+        final String displayName = display;
+        load(player, name, landmark -> {
+            if (!mayManage(player, landmark)) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            dbExecutor.execute(() -> {
+                boolean inserted;
+                try {
+                    inserted = blacklistRepository.insert(landmark.id(), key, displayName);
+                } catch (Exception e) {
+                    ConsoleLog.warn("swarp.load-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                if (inserted) {
+                    java.util.HashMap<Long, Set<String>> updated =
+                            new java.util.HashMap<>(blacklistKeysByLandmark);
+                    Set<String> keys = new java.util.HashSet<>(updated.getOrDefault(landmark.id(), Set.of()));
+                    keys.add(key);
+                    updated.put(landmark.id(), Set.copyOf(keys));
+                    blacklistKeysByLandmark = java.util.Map.copyOf(updated);
+                }
+                teleportManager.runOnPlayer(player, () -> {
+                    MessageUtil.send(player, inserted ? "swarp-blacklist-added" : "swarp-blacklist-already",
+                            Placeholder.unparsed("player", displayName));
+                    runIfPresent(afterSuccess);
+                });
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    /**
+     * 将一名玩家移出指定地标的黑名单（仅地标所有者或管理员）。
+     */
+    public void removeBlacklist(@NotNull Player player, @NotNull String name, @NotNull String key,
+                                @Nullable Runnable afterSuccess) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        load(player, name, landmark -> {
+            if (!mayManage(player, landmark)) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            dbExecutor.execute(() -> {
+                List<LandmarkBlacklistRepository.Entry> after;
+                String removed;
+                try {
+                    List<LandmarkBlacklistRepository.Entry> before =
+                            blacklistRepository.findByLandmark(landmark.id());
+                    removed = before.stream()
+                            .filter(entry -> entry.key().equals(key))
+                            .map(LandmarkBlacklistRepository.Entry::displayName)
+                            .findFirst()
+                            .orElse(key);
+                    blacklistRepository.delete(landmark.id(), key);
+                    after = before.stream().filter(entry -> !entry.key().equals(key)).toList();
+                } catch (Exception e) {
+                    ConsoleLog.warn("swarp.load-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                publishLandmarkBlacklist(landmark.id(), after);
+                final String displayName = removed;
+                teleportManager.runOnPlayer(player, () -> {
+                    MessageUtil.send(player, "swarp-blacklist-removed",
+                            Placeholder.unparsed("player", displayName));
+                    runIfPresent(afterSuccess);
+                });
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    /**
+     * 清空指定地标的黑名单（仅地标所有者或管理员）。
+     */
+    public void clearBlacklist(@NotNull Player player, @NotNull String name, @Nullable Runnable afterSuccess) {
+        if (!enabled()) {
+            MessageUtil.send(player, "feature-disabled");
+            return;
+        }
+        load(player, name, landmark -> {
+            if (!mayManage(player, landmark)) {
+                MessageUtil.send(player, "swarp-not-owner");
+                return;
+            }
+            dbExecutor.execute(() -> {
+                try {
+                    blacklistRepository.clear(landmark.id());
+                } catch (Exception e) {
+                    ConsoleLog.warn("swarp.load-failed", e.getMessage());
+                    teleportManager.runOnPlayer(player, () -> MessageUtil.send(player, "database-error"));
+                    return;
+                }
+                publishLandmarkBlacklist(landmark.id(), List.of());
+                teleportManager.runOnPlayer(player, () -> {
+                    MessageUtil.send(player, "swarp-blacklist-cleared");
+                    runIfPresent(afterSuccess);
+                });
+            });
+        }, () -> MessageUtil.send(player, "swarp-not-found", Placeholder.unparsed("name", name)));
+    }
+
+    private void refreshBlacklist() {
+        dbExecutor.execute(() -> {
+            try {
+                java.util.HashMap<Long, Set<String>> keysByLandmark = new java.util.HashMap<>();
+                for (LandmarkBlacklistRepository.Entry entry : blacklistRepository.findAll()) {
+                    keysByLandmark.computeIfAbsent(entry.landmarkId(), id -> new java.util.HashSet<>())
+                            .add(entry.key());
+                }
+                publishAllBlacklist(keysByLandmark);
+            } catch (Exception e) {
+                ConsoleLog.warn("swarp.load-failed", e.getMessage());
+            }
+        });
+    }
+
+    private synchronized void publishAllBlacklist(@NotNull java.util.Map<Long, Set<String>> source) {
+        java.util.HashMap<Long, Set<String>> copy = new java.util.HashMap<>(source.size() * 2 + 1);
+        for (java.util.Map.Entry<Long, Set<String>> entry : source.entrySet()) {
+            copy.put(entry.getKey(), Set.copyOf(entry.getValue()));
+        }
+        blacklistKeysByLandmark = java.util.Map.copyOf(copy);
+    }
+
+    private synchronized void publishLandmarkBlacklist(long landmarkId,
+                                                       @NotNull List<LandmarkBlacklistRepository.Entry> entries) {
+        java.util.HashMap<Long, Set<String>> updated = new java.util.HashMap<>(blacklistKeysByLandmark);
+        if (entries.isEmpty()) {
+            updated.remove(landmarkId);
+        } else {
+            Set<String> keys = new java.util.HashSet<>(entries.size() * 2 + 1);
+            for (LandmarkBlacklistRepository.Entry entry : entries) {
+                keys.add(entry.key());
+            }
+            updated.put(landmarkId, Set.copyOf(keys));
+        }
+        blacklistKeysByLandmark = java.util.Map.copyOf(updated);
+    }
+
+    private synchronized void forgetLandmarkBlacklist(long landmarkId) {
+        if (!blacklistKeysByLandmark.containsKey(landmarkId)) {
+            return;
+        }
+        java.util.HashMap<Long, Set<String>> updated = new java.util.HashMap<>(blacklistKeysByLandmark);
+        updated.remove(landmarkId);
+        blacklistKeysByLandmark = java.util.Map.copyOf(updated);
     }
 
     // endregion
@@ -722,13 +1177,46 @@ public class LandmarkManager {
         names = landmarks.stream().map(LandmarkData::name).toList();
     }
 
-    private void refund(@NotNull UUID uuid, double amount, boolean charged) {
+    /**
+     * 新建地标成功后增量更新名称快照，避免每次增删都全表查询。
+     */
+    private void addName(@NotNull String name) {
+        List<String> current = names;
+        if (current.contains(name)) {
+            return;
+        }
+        List<String> updated = new ArrayList<>(current.size() + 1);
+        updated.addAll(current);
+        updated.add(name);
+        names = List.copyOf(updated);
+    }
+
+    /**
+     * 删除地标成功后增量更新名称快照。
+     */
+    private void removeName(@NotNull String name) {
+        List<String> current = names;
+        if (!current.contains(name)) {
+            return;
+        }
+        List<String> updated = new ArrayList<>(current);
+        updated.remove(name);
+        names = List.copyOf(updated);
+    }
+
+    private void refund(@NotNull Player player, @NotNull UUID uuid, double amount, boolean charged) {
         if (!charged || amount <= 0) {
             return;
         }
-        if (!economy.deposit(uuid, amount, "refund landmark")) {
-            ConsoleLog.warn("swarp.refund-failed", String.valueOf(amount));
-        }
+        // 退款可能发生在数据库线程：交回玩家线程执行，玩家已离线时由 retired 回调兜底，
+        // 避免从非主/非区域线程调用经济接口。
+        Runnable deliver = () -> {
+            double credited = economy.credit(uuid, amount, "refund landmark");
+            if (credited < amount - 0.000001) {
+                ConsoleLog.warn("swarp.refund-failed", String.valueOf(amount - credited));
+            }
+        };
+        player.getScheduler().run(plugin, scheduled -> deliver.run(), deliver::run);
     }
 
     /**
@@ -771,7 +1259,7 @@ public class LandmarkManager {
                     metaRepository.set(META_DECAY_DAY, today);
                     return;
                 }
-                double percent = plugin.getConfig().getDouble("swarp.heat.decay-percent", 5);
+                double percent = nonNegativeDouble("swarp.heat.decay-percent", 5);
                 double keep = 1.0 - Math.max(0, Math.min(100, percent)) / 100.0;
                 int affected = repository.decayAll(keep);
                 metaRepository.set(META_DECAY_DAY, today);

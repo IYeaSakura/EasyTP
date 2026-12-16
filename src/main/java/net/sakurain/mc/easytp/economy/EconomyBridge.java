@@ -82,6 +82,21 @@ public interface EconomyBridge {
     boolean deposit(@NotNull UUID uuid, double amount, @NotNull String reason);
 
     /**
+     * 存入尽可能多的金额，返回实际入账金额（可能因余额上限小于 {@code amount}）。
+     */
+    default double depositAmount(@NotNull UUID uuid, double amount, @NotNull String reason) {
+        return deposit(uuid, amount, reason) ? amount : 0;
+    }
+
+    /**
+     * 入账，余额上限导致的剩余部分尽可能转入信箱；返回已入账或已转入信箱的总金额。
+     * 调用方可用 {@code amount - credit(...)} 得到确实未入账、需要退回/记录的部分。
+     */
+    default double credit(@NotNull UUID uuid, double amount, @NotNull String reason) {
+        return depositAmount(uuid, amount, reason);
+    }
+
+    /**
      * Move money between two players, rolling back the withdrawal when the deposit fails.
      *
      * <p>The default implementation is what both backends use: neither exposes a native transfer, so

@@ -93,6 +93,43 @@ public final class VaultEconomyBridge implements EconomyBridge {
         }
     }
 
+    /**
+     * 仅用于诊断：查看当前 Vault 的 Economy 服务注册了哪个实现。
+     *
+     * @return 服务注册信息；未安装 Vault 或 Economy 服务尚未注册时返回 {@code null}
+     */
+    @Nullable
+    public static Registration inspect() {
+        if (Bukkit.getPluginManager().getPlugin("Vault") == null) {
+            return null;
+        }
+        try {
+            Class<?> economyClass = Class.forName("net.milkbowl.vault.economy.Economy");
+            RegisteredServiceProvider<?> registration =
+                    Bukkit.getServicesManager().getRegistration(economyClass);
+            if (registration == null || registration.getProvider() == null) {
+                return null;
+            }
+            Object provider = registration.getProvider();
+            String name = readProviderName(provider, economyClass);
+            boolean fallback = provider.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT)
+                    .contains("vault");
+            return new Registration(name, provider.getClass().getName(), fallback);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /**
+     * 诊断用：Vault Economy 服务当前注册的实现。
+     *
+     * @param providerName  经济插件通过 {@code getName()} 报告的名字
+     * @param providerClass 实现类的全限定名
+     * @param fallback      是否是 Vault 自带的兜底经济
+     */
+    public record Registration(@NotNull String providerName, @NotNull String providerClass, boolean fallback) {
+    }
+
     @NotNull
     private static String readProviderName(@NotNull Object provider, @NotNull Class<?> economyClass) {
         try {

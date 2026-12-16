@@ -61,6 +61,7 @@ console:
     lang-keys-filled: "lang/%s 缺少 %d 个键（该文件早于当前插件版本），已用插件内置的同语言文案补齐；如需自定义这些键，请手动补进该文件。"
   teleport:
     failed: "玩家 %s 传送到 %s 失败：%s"
+    abort-callback-failed: "传送中止回调执行失败：%s"
     particle-unsupported: "当前服务端版本不支持粒子 %s：%s"
     report-failed: "无法写入 RTP 性能日志：%s"
     structure-arrived: "[RTP Structure] %s -> %s 位于 [%d, %d, %d]（距玩家 %.1f 格，安全点距结构 %.1f 格）"

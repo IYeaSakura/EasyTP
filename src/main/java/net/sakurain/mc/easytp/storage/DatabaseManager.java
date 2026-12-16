@@ -359,6 +359,36 @@ public class DatabaseManager {
                         )
                         """);
 
+                // 地标黑名单：每个地标独立维护，由地标所有者设置禁止使用该地标的玩家。
+                // player_key 优先存 UUID 字符串；无法解析时退回 "name:<小写玩家名>"。
+                // 旧版本是全局黑名单（无 landmark_id 列），列不一致时直接丢弃旧表重建。
+                boolean legacyBlacklist = false;
+                try (java.sql.ResultSet columns = statement.executeQuery(
+                        "PRAGMA table_info(easytp_landmark_blacklist)")) {
+                    boolean hasRows = false;
+                    boolean hasLandmarkId = false;
+                    while (columns.next()) {
+                        hasRows = true;
+                        if ("landmark_id".equalsIgnoreCase(columns.getString("name"))) {
+                            hasLandmarkId = true;
+                        }
+                    }
+                    legacyBlacklist = hasRows && !hasLandmarkId;
+                }
+                if (legacyBlacklist) {
+                    statement.execute("DROP TABLE easytp_landmark_blacklist");
+                }
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS easytp_landmark_blacklist (
+                            landmark_id INTEGER NOT NULL,
+                            player_key TEXT NOT NULL,
+                            display_name TEXT NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            PRIMARY KEY (landmark_id, player_key),
+                            FOREIGN KEY (landmark_id) REFERENCES easytp_landmarks(id) ON DELETE CASCADE
+                        )
+                        """);
+
                 // Small key/value store: currently only the last day the heat decay was applied.
                 statement.execute("""
                         CREATE TABLE IF NOT EXISTS easytp_meta (

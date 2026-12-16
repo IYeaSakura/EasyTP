@@ -59,7 +59,9 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
 - **Nobody pays for nothing**: money is taken first, then the database decides how many slots are actually granted inside a transaction, and anything not granted is refunded.
 
 ### World Landmarks (/swarp)
-- **/swarp**: open the landmark list, hottest first. Left-click teleports, right-click edits (your own), shift + right-click deletes.
+- **/swarp**: open the landmark list, hottest first. Left-click teleports, right-click edits (your own), shift + right-click deletes — behind a confirmation screen.
+- **Creating**: the list has a create button at the bottom; click it, type a name in chat, and the editor opens for the landmark you just paid for. No command needed.
+- **Help**: a second button on the list (`/swarp help` opens it too) explains what every click does, so nobody has to memorise the command syntax.
 - **/swarp create <name>**: create a landmark where you stand for `swarp.create-cost` (20000 by default). It **must be inside your own claim** — ownership, not trust or build permission, because a landmark invites the whole server in.
 - **/swarp edit <name>**: icon (picked from your inventory, never consumed), three description lines, teleport fee, buying heat, delete.
 - **Fees**: `/swarp price <name> <amount>` sets the per-teleport fee (0 = free). It is charged to the traveller and paid to the owner **on arrival**, so a cancelled countdown costs nothing.
@@ -70,6 +72,15 @@ A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 a
   - Heat decays once a day by `swarp.heat.decay-percent` (5% by default) after `swarp.heat.decay-hour`; if the server is offline then, it happens on the next start.
   - Heat can also be bought: `swarp.heat.buy-price-per-100` (1000 per 100 heat by default), via `/swarp buyheat <name> <heat>`, in multiples of 100.
 - **Why it works this way**: creating costs money (no spam), heat only comes from other players (no self-farming) and decays daily (the ranking turns over). The list is a record of where people actually go.
+
+### Paid Broadcast: CTP (/ctp)
+- **/ctp <message>**: pay `ctp.cost` (100 coins by default) to shout one line to the whole server. Everyone sees **`[click to teleport] YourName: message`** in chat.
+- **One click and they are there**: clicking the button takes that player to **where you stood when you sent the broadcast** — not where you are now. The location is snapshotted at send time, so a broadcast that sits in chat for minutes cannot dump somebody at a spot you have long left.
+- **Expiry**: the button stays clickable for `ctp.broadcast-ttl-seconds` (300 seconds by default). After that the button remains in chat history but clicking it reports that the broadcast expired, and the snapshot is dropped.
+- **Money**: charged once at send time; clicking is free. Sending is rate-limited by `commands.ctp.cooldown` (60s by default). With no economy available and a price above zero, the command refuses rather than giving the service away.
+- **Claims**: `griefprevention.ctp.block-target-in-claim` is **on** by default — unlike `/tpa` and `/tphere` — because a broadcast reaches strangers and must not become a back door into somebody's claim.
+- **The body is plain text**: MiniMessage tags typed by a player are shown literally, so faking colours, a fake prefix, or even a fake click event does not work.
+- **Permission**: `easytp.command.ctp` (default everyone). Revoking it blocks both sending and clicking.
 
 ### Migrating From EssentialsX
 - **/easytp migrate-essentials [dry-run]**: Import the homes of an EssentialsX installation into EasyTP (permission `easytp.admin.migrate`, default `op`). Works from the console too.
@@ -271,13 +282,14 @@ EasyTP/
     │   ├── java/net/sakurain/mc/easytp/
     │   │   ├── EasyTPPlugin.java          # Plugin entry point
     │   │   ├── command/                   # One executor per command, plus tab completers
-    │   │   ├── gui/                       # Home list/edit inventories, icons, click routing
+    │   │   ├── gui/                       # Home and landmark list/edit/help/confirm screens, icons, click routing
     │   │   ├── listener/
     │   │   │   └── PlayerListener.java    # Movement, damage, and quit handling
     │   │   ├── manager/
     │   │   │   ├── TeleportManager.java   # Cooldowns, delayed teleports, TPA, homes, effects
     │   │   │   ├── HubManager.java         # Server-wide main cities: cache, CRUD, teleport
     │   │   │   ├── SpawnManager.java       # The world spawn point
+    │   │   │   ├── CtpManager.java         # /ctp paid broadcast: snapshots, billing, buttons
     │   │   │   └── BackHistory.java        # Return points for /back
     │   │   ├── rtp/                       # Random teleport engine
     │   │   │   ├── RtpEngine.java         # Pool scheduling, async validation, safety checks

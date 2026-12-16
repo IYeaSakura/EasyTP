@@ -31,6 +31,9 @@ public final class LandmarkIcon {
     public static final String GUI_TYPE_LIST = "landmark_list";
     public static final String GUI_TYPE_EDIT = "landmark_edit";
     public static final String GUI_TYPE_ICON = "landmark_icon";
+    public static final String GUI_TYPE_HELP = "landmark_help";
+    public static final String GUI_TYPE_CONFIRM = "landmark_confirm";
+    public static final String GUI_TYPE_BLACKLIST = "landmark_blacklist";
 
     private static final String KEY_NAME = "landmark_name";
     private static final String KEY_GUI_TYPE = "landmark_gui_type";
@@ -54,6 +57,9 @@ public final class LandmarkIcon {
         Material material = landmark.iconMaterial();
         ItemStack item = new ItemStack(material == null ? Material.COMPASS : material);
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return item;
+        }
 
         meta.displayName(MessageUtil.parseNoPrefix("swarp-gui-entry-name",
                         Placeholder.unparsed("name", landmark.name()))
@@ -111,6 +117,9 @@ public final class LandmarkIcon {
                                           @NotNull String landmark) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return item;
+        }
         meta.displayName(name.decoration(TextDecoration.ITALIC, false));
         if (!lore.isEmpty()) {
             meta.lore(lore.stream().map(line -> line.decoration(TextDecoration.ITALIC, false)).toList());
@@ -134,6 +143,9 @@ public final class LandmarkIcon {
     @NotNull
     public static ItemStack withLoreLine(@NotNull EasyTPPlugin plugin, @NotNull ItemStack item, int line) {
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return item;
+        }
         meta.getPersistentDataContainer().set(key(plugin, KEY_LINE), PersistentDataType.INTEGER, line);
         item.setItemMeta(meta);
         return item;

@@ -53,6 +53,7 @@ public class HomeListGui {
         inventory.setItem(GUI_SIZE - 1, createNavButton(Material.ARROW, "home-gui-next-page", "next_page", safePage < totalPages - 1));
 
         player.openInventory(inventory);
+        GuiListener.markOpen(player.getUniqueId());
         GuiListener.setPage(player.getUniqueId(), safePage);
     }
 

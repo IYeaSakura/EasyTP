@@ -2,12 +2,18 @@ package net.sakurain.mc.easytp.command;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.sakurain.mc.easytp.EasyTPPlugin;
+import net.sakurain.mc.easytp.economy.EasyEconomyBridge;
+import net.sakurain.mc.easytp.economy.EconomyBridge;
+import net.sakurain.mc.easytp.economy.EconomyBridgeFactory;
+import net.sakurain.mc.easytp.economy.VaultEconomyBridge;
 import net.sakurain.mc.easytp.manager.EssentialsMigrationManager;
 import net.sakurain.mc.easytp.util.MessageUtil;
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,7 +49,10 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
     /** Permission for importing the homes of another plugin. */
     private static final String MIGRATE_PERMISSION = "easytp.admin.migrate";
 
-    private static final List<String> SUB_COMMANDS = List.of("reload", "migrate-essentials");
+    /** Permission for viewing diagnostics. */
+    private static final String INFO_PERMISSION = "easytp.admin.info";
+
+    private static final List<String> SUB_COMMANDS = List.of("info", "reload", "migrate-essentials");
 
     private final EasyTPPlugin plugin;
     private final EssentialsMigrationManager migrationManager;
@@ -70,11 +79,80 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
         }
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "info" -> handleInfo(sender);
             case "reload" -> handleReload(sender, args);
             case "migrate-essentials" -> handleMigration(sender, args);
             default -> MessageUtil.send(sender, "admin-usage");
         }
         return true;
+    }
+
+    /**
+     * {@code /easytp info}：输出经济挂钩、Vault/EasyEconomy 实际状态等诊断信息。
+     */
+    private void handleInfo(@NotNull CommandSender sender) {
+        if (!mayInfo(sender)) {
+            MessageUtil.send(sender, "admin-no-permission",
+                    Placeholder.unparsed("permission", INFO_PERMISSION));
+            return;
+        }
+
+        MessageUtil.send(sender, "admin-info-header");
+        MessageUtil.send(sender, "admin-info-plugin",
+                Placeholder.unparsed("version", plugin.getPluginMeta().getVersion()));
+        MessageUtil.send(sender, "admin-info-server",
+                Placeholder.unparsed("server", Bukkit.getName() + " " + Bukkit.getVersion()));
+
+        String configured = plugin.getConfig().getString("economy.provider", EconomyBridgeFactory.MODE_AUTO);
+        if (configured == null || configured.isBlank()) {
+            configured = EconomyBridgeFactory.MODE_AUTO;
+        }
+        MessageUtil.send(sender, "admin-info-economy-mode",
+                Placeholder.unparsed("configured", configured),
+                Placeholder.unparsed("mode", EconomyBridgeFactory.normalizeMode(configured)));
+
+        EconomyBridge backend = plugin.getEconomyDelegate();
+        MessageUtil.send(sender, "admin-info-economy-backend",
+                Placeholder.unparsed("backend", backend.describe()));
+        MessageUtil.send(sender, "admin-info-economy-active",
+                Placeholder.component("active", MessageUtil.parseNoPrefix(
+                        backend.isActive() ? "admin-info-yes" : "admin-info-no")));
+        MessageUtil.send(sender, "admin-info-economy-class",
+                Placeholder.unparsed("class", backend.getClass().getName()));
+        MessageUtil.send(sender, "admin-info-resolve",
+                Placeholder.unparsed("count", String.valueOf(plugin.getEconomyResolutionCount())),
+                Placeholder.unparsed("trigger", plugin.getEconomyResolutionTrigger()));
+
+        Plugin vault = Bukkit.getPluginManager().getPlugin("Vault");
+        if (vault == null) {
+            MessageUtil.send(sender, "admin-info-vault-absent");
+        } else {
+            MessageUtil.send(sender, "admin-info-vault",
+                    Placeholder.unparsed("version", vault.getPluginMeta().getVersion()));
+            VaultEconomyBridge.Registration registration = VaultEconomyBridge.inspect();
+            if (registration == null) {
+                MessageUtil.send(sender, "admin-info-vault-none");
+            } else {
+                MessageUtil.send(sender, "admin-info-vault-service",
+                        Placeholder.unparsed("provider", registration.providerName()),
+                        Placeholder.unparsed("class", registration.providerClass()));
+                if (registration.fallback()) {
+                    MessageUtil.send(sender, "admin-info-vault-fallback");
+                }
+            }
+        }
+
+        Plugin easyEconomy = Bukkit.getPluginManager().getPlugin("EasyEconomy");
+        if (easyEconomy == null) {
+            MessageUtil.send(sender, "admin-info-easyeconomy-absent");
+        } else {
+            MessageUtil.send(sender, "admin-info-easyeconomy",
+                    Placeholder.unparsed("version", easyEconomy.getPluginMeta().getVersion()));
+            String providerName = EasyEconomyBridge.activeProviderName();
+            MessageUtil.send(sender, "admin-info-easyeconomy-provider",
+                    Placeholder.unparsed("provider", providerName == null ? "?" : providerName));
+        }
+        MessageUtil.send(sender, "admin-info-footer");
     }
 
     /**
@@ -166,6 +244,10 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
         return has(sender, MIGRATE_PERMISSION);
     }
 
+    private boolean mayInfo(@NotNull CommandSender sender) {
+        return has(sender, INFO_PERMISSION);
+    }
+
     /**
      * Whether the sender holds a permission, either directly or through the full administrator set.
      *
@@ -183,6 +265,7 @@ public class EasyTPCommand implements CommandExecutor, TabCompleter {
 
     private boolean mayUse(@NotNull CommandSender sender, @NotNull String subCommand) {
         return switch (subCommand) {
+            case "info" -> mayInfo(sender);
             case "reload" -> mayReload(sender);
             case "migrate-essentials" -> mayMigrate(sender);
             default -> false;

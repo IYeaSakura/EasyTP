@@ -249,7 +249,20 @@ public class RtpEngine {
      */
     private void enqueueForFreshLocation(@NotNull Player player, @NotNull World world, @NotNull RtpPool pool,
                                          @NotNull Consumer<Delivery> onSuccess, @NotNull Runnable onFailure) {
+        if (!player.isOnline()) {
+            onFailure.run();
+            return;
+        }
+        UUID playerId = player.getUniqueId();
+        RtpCallback callback = new RtpCallback(onSuccess, onFailure);
+        // 同一玩家重复 /rtp 时拒绝新请求，而不是覆盖旧回调让旧队列项永远收不到结果
+        if (pendingCallbacks.putIfAbsent(playerId, callback) != null) {
+            statQueueRejected.increment();
+            onFailure.run();
+            return;
+        }
         if (!pool.queuePlayer(player, pool.currentGeneration())) {
+            pendingCallbacks.remove(playerId, callback);
             statQueueRejected.increment();
             DebugLog.log("rtp", "debug.queue-full",
                     player.getName(), params.maxQueuedPlayers());
@@ -259,18 +272,32 @@ public class RtpEngine {
         statQueued.increment();
         DebugLog.log("rtp", "debug.queued",
                 player.getName(), pool.waitingSize(), params.playerWaitTimeoutSeconds(), params.maxQueuedPlayers());
-        pendingCallbacks.put(player.getUniqueId(), new RtpCallback(onSuccess, onFailure));
         scheduler.runAsync(() -> refillWorld(world, Math.max(4, params.poolBaseSize() / 2)));
 
         scheduler.runLaterGlobal(() -> {
-            if (pendingCallbacks.remove(player.getUniqueId()) != null) {
-                pool.removePlayer(player.getUniqueId());
+            if (pendingCallbacks.remove(playerId, callback)) {
+                pool.removePlayer(playerId);
                 statWaitTimeouts.increment();
                 DebugLog.log("rtp", "debug.wait-timeout",
                         player.getName(), params.playerWaitTimeoutSeconds());
-                onFailure.run();
+                runForPlayer(player, onFailure, onFailure);
             }
         }, Math.max(20L, params.playerWaitTimeoutSeconds() * 20L));
+    }
+
+    /**
+     * Run a player-owned callback on the thread that owns the player's region.
+     *
+     * <p>The RTP pipeline finishes on global/async threads (chunk-load callbacks and scheduled
+     * timeouts), while the consumer's success/failure handler sends chat messages and starts the
+     * teleport countdown — both region-bound on Folia.</p>
+     */
+    private void runForPlayer(@NotNull Player player, @NotNull Runnable action, @NotNull Runnable retiredAction) {
+        if (!player.isOnline()) {
+            retiredAction.run();
+            return;
+        }
+        player.getScheduler().run(plugin, scheduled -> action.run(), retiredAction);
     }
 
     @NotNull
@@ -352,6 +379,12 @@ public class RtpEngine {
     }
 
     private void loadAndDeliver(@NotNull Player player, @NotNull RtpLocation location, @NotNull Consumer<Location> onSuccess, @NotNull Runnable onFailure) {
+        loadAndDeliver(player, location, onSuccess, onFailure, onFailure);
+    }
+
+    private void loadAndDeliver(@NotNull Player player, @NotNull RtpLocation location,
+                                @NotNull Consumer<Location> onSuccess, @NotNull Runnable onFailure,
+                                @NotNull Runnable onRetired) {
         World world = Bukkit.getWorld(location.worldName());
         if (world == null || !world.equals(player.getWorld())) {
             onFailure.run();
@@ -377,7 +410,7 @@ public class RtpEngine {
                     // includeBiome=true is required for biome checks.
                     ChunkSnapshot snapshot = chunk.getChunkSnapshot(true, true, false);
                     Location safe = evaluateSnapshot(world, snapshot, blockX, blockZ);
-                    scheduler.runGlobal(() -> {
+                    scheduler.runGlobal(() -> runForPlayer(player, () -> {
                         if (safe != null) {
                             spatialMemory.markSafe(world, blockX, blockZ);
                             onSuccess.accept(safe);
@@ -385,9 +418,9 @@ public class RtpEngine {
                             spatialMemory.markUnsafe(world, blockX, blockZ, RegionState.UNSAFE_BLOCK);
                             onFailure.run();
                         }
-                    });
+                    }, onRetired));
                 },
-                () -> scheduler.runGlobal(onFailure));
+                () -> scheduler.runGlobal(() -> runForPlayer(player, onFailure, onRetired)));
     }
 
     /**
@@ -678,36 +711,60 @@ public class RtpEngine {
         if (queued == null) {
             return;
         }
-        RtpCallback callback = pendingCallbacks.remove(queued.playerId());
+        // 回调保留在 pendingCallbacks 中直到真正投递/失败/超时，避免取出后重新入队时
+        // 丢失超时保护，也防止新请求覆盖旧回调。
+        RtpCallback callback = pendingCallbacks.get(queued.playerId());
         Player player = Bukkit.getPlayer(queued.playerId());
-        if (callback == null || player == null || !player.isOnline()) {
+        if (callback == null) {
             return;
         }
-        player.getScheduler().run(plugin, scheduled -> deliverToWaitingPlayer(pool, world, queued, callback, player), null);
+        if (player == null || !player.isOnline()) {
+            failWaiting(queued.playerId(), callback);
+            return;
+        }
+        player.getScheduler().run(plugin,
+                scheduled -> deliverToWaitingPlayer(pool, world, queued, callback, player),
+                () -> failWaiting(queued.playerId(), callback));
+    }
+
+    private void failWaiting(@NotNull UUID playerId, @NotNull RtpCallback callback) {
+        if (pendingCallbacks.remove(playerId, callback)) {
+            callback.onFailure().run();
+        }
     }
 
     private void deliverToWaitingPlayer(@NotNull RtpPool pool, @NotNull World world,
                                         @NotNull RtpPool.QueuedPlayer queued, @NotNull RtpCallback callback,
                                         @NotNull Player player) {
         if (!player.isOnline()) {
+            failWaiting(queued.playerId(), callback);
             return;
         }
         Location hot = tryHotPool(world, pool);
         if (hot != null) {
-            callback.onSuccess().accept(new Delivery(hot, Source.HOT_POOL));
-            DebugLog.log("rtp", "debug.hot-pool-fulfilled", player.getName());
+            if (pendingCallbacks.remove(queued.playerId(), callback)) {
+                callback.onSuccess().accept(new Delivery(hot, Source.HOT_POOL));
+                DebugLog.log("rtp", "debug.hot-pool-fulfilled", player.getName());
+            }
             return;
         }
         RtpLocation cold = pool.pollCold();
         if (cold != null) {
             loadAndDeliver(player, cold,
-                    location -> callback.onSuccess().accept(new Delivery(location, Source.COLD_POOL)),
-                    callback.onFailure());
+                    location -> {
+                        if (pendingCallbacks.remove(queued.playerId(), callback)) {
+                            callback.onSuccess().accept(new Delivery(location, Source.COLD_POOL));
+                        }
+                    },
+                    () -> failWaiting(queued.playerId(), callback),
+                    () -> failWaiting(queued.playerId(), callback));
             return;
         }
-        // No location available right now; restore the callback and player for the next fulfilled location.
-        pendingCallbacks.put(queued.playerId(), callback);
-        pool.requeuePlayer(queued);
+        // No location available right now; keep the callback and put the player back for the next
+        // fulfilled location. The original timeout task still applies to this request.
+        if (pendingCallbacks.get(queued.playerId()) == callback) {
+            pool.requeuePlayer(queued);
+        }
     }
 
     @NotNull

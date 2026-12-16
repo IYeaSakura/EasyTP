@@ -3,13 +3,18 @@ package net.sakurain.mc.easytp;
 import net.sakurain.mc.easytp.command.*;
 import net.sakurain.mc.easytp.economy.EconomyBridge;
 import net.sakurain.mc.easytp.economy.EconomyBridgeFactory;
+import net.sakurain.mc.easytp.economy.SwappableEconomyBridge;
 import net.sakurain.mc.easytp.gui.GuiListener;
+import net.sakurain.mc.easytp.gui.LandmarkBlacklistGui;
 import net.sakurain.mc.easytp.gui.LandmarkEditGui;
 import net.sakurain.mc.easytp.gui.LandmarkGuiListener;
+import net.sakurain.mc.easytp.gui.LandmarkHelpGui;
 import net.sakurain.mc.easytp.gui.LandmarkListGui;
 import net.sakurain.mc.easytp.integration.ClaimGuard;
 import net.sakurain.mc.easytp.integration.ClaimGuardFactory;
+import net.sakurain.mc.easytp.listener.EconomyHookListener;
 import net.sakurain.mc.easytp.listener.PlayerListener;
+import net.sakurain.mc.easytp.manager.CtpManager;
 import net.sakurain.mc.easytp.manager.EssentialsMigrationManager;
 import net.sakurain.mc.easytp.manager.HomeSlotManager;
 import net.sakurain.mc.easytp.manager.HubManager;
@@ -20,6 +25,7 @@ import net.sakurain.mc.easytp.rtp.RtpEngine;
 import net.sakurain.mc.easytp.rtp.scheduler.RtpScheduler;
 import net.sakurain.mc.easytp.storage.DatabaseManager;
 import net.sakurain.mc.easytp.storage.HomeSlotRepository;
+import net.sakurain.mc.easytp.storage.LandmarkBlacklistRepository;
 import net.sakurain.mc.easytp.storage.LandmarkHeatRepository;
 import net.sakurain.mc.easytp.storage.LandmarkRepository;
 import net.sakurain.mc.easytp.storage.MetaRepository;
@@ -61,9 +67,12 @@ public class EasyTPPlugin extends JavaPlugin {
     private SpawnManager spawnManager;
     private EssentialsMigrationManager migrationManager;
     private GuiListener guiListener;
-    private EconomyBridge economy;
+    private SwappableEconomyBridge economy;
+    private volatile int economyResolutionCount;
+    private volatile String economyResolutionTrigger = "startup";
     private HomeSlotManager homeSlotManager;
     private LandmarkManager landmarkManager;
+    private CtpManager ctpManager;
     private LandmarkGuiListener landmarkGuiListener;
 
     // Snapshot of the settings read only during onEnable, used to report them after a reload.
@@ -96,10 +105,12 @@ public class EasyTPPlugin extends JavaPlugin {
         // GriefPrevention is absent this is the no-op guard and nothing below changes behaviour.
         this.claimGuard = ClaimGuardFactory.create(this);
 
-        // The economy backend is resolved once, at enable: which plugin owns the money cannot change
-        // while the server runs, and re-resolving it on /easytp reload would silently move every
-        // balance to a different store mid-session.
-        this.economy = EconomyBridgeFactory.create(this);
+        // The economy backend is resolved at enable and wrapped in a swappable bridge: Vault 2.x
+        // lets the real economy plugin register its service after EasyTP has already enabled, so
+        // resolving once would leave AUTO stuck on EasyEconomy's table (or Vault's fallback) for the
+        // rest of the session. Managers hold the wrapper, so a later swap reaches every caller.
+        this.economy = new SwappableEconomyBridge(EconomyBridgeFactory.create(this));
+        this.economyResolutionCount = 1;
 
         this.homeSlotManager = new HomeSlotManager(this, new HomeSlotRepository(databaseManager),
                 dbExecutor, economy);
@@ -119,9 +130,14 @@ public class EasyTPPlugin extends JavaPlugin {
                 new LandmarkHeatRepository(databaseManager),
                 new MetaRepository(databaseManager),
                 dbExecutor, economy, claimGuard, teleportManager,
-                new LandmarkListGui(this), new LandmarkEditGui(this));
+                new LandmarkListGui(this), new LandmarkEditGui(this), new LandmarkHelpGui(this),
+                new LandmarkBlacklistRepository(databaseManager), new LandmarkBlacklistGui(this));
         this.landmarkManager.reload();
         this.landmarkGuiListener = new LandmarkGuiListener(this, landmarkManager);
+
+        // The broadcast only holds location snapshots in memory; nothing here outlives a restart,
+        // which is exactly what an expiring chat button should do.
+        this.ctpManager = new CtpManager(this, economy, teleportManager);
 
         // The main cities are read into the cache before any command is registered: a player who
         // types /hub in the first second after the server started must not be told that the main
@@ -134,6 +150,9 @@ public class EasyTPPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerListener(teleportManager, homeSlotManager), this);
         getServer().getPluginManager().registerEvents(guiListener, this);
         getServer().getPluginManager().registerEvents(landmarkGuiListener, this);
+        getServer().getPluginManager().registerEvents(new EconomyHookListener(this), this);
+        scheduleEconomyRetries();
+        scheduleEconomyWatch();
 
         ConsoleLog.info("lifecycle.enabled", getServer().getName(), getServer().getVersion());
     }
@@ -256,6 +275,7 @@ public class EasyTPPlugin extends JavaPlugin {
                 setExecutor("swarp", command);
                 setTabCompleter("swarp", new SwarpTabCompleter(landmarkManager));
             }
+            case CTP -> setExecutor("ctp", new CtpCommand(ctpManager));
         }
     }
 
@@ -308,6 +328,8 @@ public class EasyTPPlugin extends JavaPlugin {
         teleportManager.onConfigReload();
         homeSlotManager.reload();
         landmarkManager.reload();
+        // 允许 /easytp reload 直接切换 economy.provider，而不必重启服务器。
+        refreshEconomy("reload", true);
         // Re-reads the claim switches and rebuilds the cell index, so a padding change applies to
         // the next /rtp rather than to the next restart.
         claimGuard.reload();
@@ -400,13 +422,104 @@ public class EasyTPPlugin extends JavaPlugin {
     }
 
     /**
-     * The economy backend the paid features charge against.
+     * The economy bridge the paid features charge against.
+     *
+     * <p>This is the stable wrapper, not the currently selected backend; {@link #getEconomyDelegate()}
+     * exposes the backend that is active right now for diagnostics.</p>
      *
      * @return the bridge, never {@code null}; inactive when no economy is available
      */
     @NotNull
     public EconomyBridge getEconomy() {
         return economy;
+    }
+
+    /**
+     * 当前实际生效的经济后端（诊断用途）。
+     *
+     * @return the active backend, never {@code null}
+     */
+    @NotNull
+    public EconomyBridge getEconomyDelegate() {
+        return economy.delegate();
+    }
+
+    /**
+     * 经济后端被解析的次数，含启动时的一次。
+     *
+     * @return 解析次数
+     */
+    public int getEconomyResolutionCount() {
+        return economyResolutionCount;
+    }
+
+    /**
+     * 最近一次解析经济后端的原因（startup / retry / reload / service-register 等）。
+     *
+     * @return 触发来源
+     */
+    @NotNull
+    public String getEconomyResolutionTrigger() {
+        return economyResolutionTrigger;
+    }
+
+    /**
+     * 重新按配置解析经济后端，只有在结果变化（或强制替换）时才回报到控制台。
+     *
+     * @param trigger 触发原因，用于诊断
+     * @param force   true 时即使后端描述相同也换成新实例（服务重新注册时旧 provider 可能已失效）
+     * @return 是否发生了替换
+     */
+    public synchronized boolean refreshEconomy(@NotNull String trigger, boolean force) {
+        if (!isEnabled() || economy == null) {
+            return false;
+        }
+        EconomyBridge next = EconomyBridgeFactory.resolve(this);
+        economyResolutionCount++;
+        economyResolutionTrigger = trigger;
+        boolean swapped = economy.swap(next, force);
+        if (swapped) {
+            String mode = EconomyBridgeFactory.normalizeMode(
+                    getConfig().getString("economy.provider", EconomyBridgeFactory.MODE_AUTO));
+            EconomyBridgeFactory.report(mode, economy.delegate());
+        }
+        return swapped;
+    }
+
+    /**
+     * 延迟若干 tick 后重新评估经济后端。
+     *
+     * @param delayTicks 延迟（tick），至少 1
+     * @param trigger    触发原因
+     */
+    public void scheduleEconomyRecheck(long delayTicks, @NotNull String trigger) {
+        if (!isEnabled()) {
+            return;
+        }
+        getServer().getGlobalRegionScheduler().runDelayed(this,
+                task -> refreshEconomy(trigger, false), Math.max(1L, delayTicks));
+    }
+
+    /**
+     * 定期重新评估经济后端：EasyEconomy 执行 /easyeconomy reload 切换 INTERNAL/Vault 时不会触发
+     * ServiceRegisterEvent，只能由低频轮询发现变化；后端未变化时 swap 不会替换实例。
+     */
+    private void scheduleEconomyWatch() {
+        long periodTicks = Math.max(200L, getConfig().getLong("economy.watch-interval-ticks", 600L));
+        getServer().getGlobalRegionScheduler().runAtFixedRate(this,
+                task -> refreshEconomy("watch", false), periodTicks, periodTicks);
+    }
+
+    /**
+     * 启动后的几轮延迟重试，兜底那些既不触发 ServiceRegisterEvent（例如服务早已注册但读取失败）
+     * 或事件发生在本插件注册监听之前的加载顺序问题。
+     */
+    private void scheduleEconomyRetries() {
+        long[] delays = {10L, 40L, 120L, 300L};
+        for (long delay : delays) {
+            getServer().getGlobalRegionScheduler().runDelayed(this,
+                    task -> refreshEconomy("retry", false), delay);
+        }
     }
 
     @NotNull

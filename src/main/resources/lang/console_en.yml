@@ -61,6 +61,7 @@ console:
     lang-keys-filled: "lang/%s is missing %d keys (the file predates this plugin version); they are being supplied from the bundled file of the same language. Add them to the file by hand if you want to customise them."
   teleport:
     failed: "Teleport of %s to %s failed: %s"
+    abort-callback-failed: "A teleport abort callback failed: %s"
     particle-unsupported: "Particle %s is not supported in this server version: %s"
     report-failed: "Could not write the RTP performance report: %s"
     structure-arrived: "[RTP Structure] %s -> %s at [%d, %d, %d] (%.1f blocks from player, safe spot %.1f blocks from structure)"
