@@ -24,11 +24,11 @@ if (-not (Get-ChildItem $srv -Filter 'paper-*.jar' -ErrorAction SilentlyContinue
 }
 
 # Resolve the plugin jar by pattern: hard-coding the project version made this script break on
-# every release bump. The newest target/easytp-*.jar is the one the harness compiles against.
-$pluginJar = Get-ChildItem (Join-Path $repo 'target') -Filter 'easytp-*.jar' -ErrorAction SilentlyContinue |
+# every release bump. The newest target/EasyTP-*.jar is the one the harness compiles against.
+$pluginJar = Get-ChildItem (Join-Path $repo 'target') -Filter 'EasyTP-*.jar' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $pluginJar) {
-    throw "no target\easytp-*.jar found; run 'mvn clean package' first"
+    throw "no target\EasyTP-*.jar found; run 'mvn clean package' first"
 }
 Write-Host "--- using plugin jar: $($pluginJar.Name) ---"
 

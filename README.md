@@ -2,8 +2,8 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.3-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.3-9b59b6)](https://purpurmc.org/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.4.1-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.4.1-9b59b6)](https://purpurmc.org/)
 [![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.3-ff9800)](https://papermc.io/software/folia)
 [![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
@@ -12,7 +12,7 @@
 
 </div>
 
-A lightweight teleport plugin for PaperMC, Purpur and Folia 1.20.1 – 1.21.11 and 26.1.2 – 26.3 providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
+A lightweight teleport plugin for PaperMC and Purpur 1.20.1 – 1.21.11 and 26.1.2 – 26.4.1 (Folia through 26.3) providing random teleport, TPA requests, and multi-home management. All teleports use a configurable delayed countdown with movement and damage cancellation, particle effects, and MiniMessage-formatted chat output.
 
 [Features](#features) | [Tech Stack](#tech-stack) | [Project Structure](#project-structure) | [Getting Started](#getting-started) | [Development](#development) | [Build & Deployment](#build--deployment) | [Configuration](#configuration) | [Commands & Permissions](#commands--permissions) | [Core Design](#core-design) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing) | [License](#license)
 
@@ -223,7 +223,8 @@ is a better failure mode than locking every player out of `/home`.
 
 | Category | Technology | Version |
 |----------|------------|---------|
-| Platform | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 and 26.1.2 – 26.3 |
+| Platform | PaperMC / Purpur | 1.20.1 – 1.21.11 and 26.1.2 – 26.4.1 |
+| Platform | Folia | 1.20.1 – 1.21.11 and 26.1.2 – 26.3 |
 | Language | Java | 17+ (runs on the Java 21/25 servers of newer releases) |
 | Build Tool | Maven | 3.9+ |
 | Core API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT (pinned, oldest supported) |
@@ -234,9 +235,12 @@ is a better failure mode than locking every player out of `/home`.
 | Server | Status | Notes |
 |--------|--------|-------|
 | **PaperMC 1.20.1 – 1.21.11** | Supported | Compiled against the 1.20.1 API and shipped as Java 17 bytecode, so the same JAR loads on every release in this range (and on the Java 21 runtime required by 1.21.x). |
-| **PaperMC 26.1.2 – 26.3** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.3. |
-| **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.3** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
+| **PaperMC 26.1.2 – 26.4.1** | Supported | The new `year.drop` versioning line. `api-version: '1.20'` is accepted by these servers, and every API the plugin uses still exists on 26.4.1. 26.4.1 is the newest Paper build but still beta; 26.3 is the current stable line. |
+| **PurpurMC 1.20.1 – 1.21.11 and 26.1.2 – 26.4.1** | Supported | Purpur is a drop-in Paper replacement. EasyTP imports nothing from `org.purpurmc` and uses no NMS, so it behaves identically. |
 | **Folia** | Supported | Declares `folia-supported: true` and uses only the region-aware schedulers that Paper and Folia share. Verified on Folia 26.3 (build 30). See [Folia Support](#folia-support). |
+
+Paper 26.4.1 build 90 is the newest Paper build as of 2026-12-25 but is still beta; 26.3 is the
+current stable line. Folia has no 26.4.1 build yet, so Folia verification remains at 26.3.
 
 ### Cross-version support
 
@@ -254,7 +258,7 @@ One JAR serves the whole range, and the build is deliberately pinned to the **ol
   (1.20.5). Referencing either name directly would either fail to compile or throw
   `NoSuchFieldError` on half the supported range.
 
-The sources are additionally verified to compile against `1.21.11`, `26.1.2` and `26.3` APIs (see
+The sources are additionally verified to compile against `1.21.11`, `26.1.2`, `26.3` and `26.4.1` APIs (see
 [Development](#development)), and the resulting JAR is tested on real servers:
 
 | Server | Build tested | What was verified |
@@ -263,6 +267,7 @@ The sources are additionally verified to compile against `1.21.11`, `26.1.2` and
 | Paper 1.21.11 | 132 | Same checks, plus the same JAR loads through Paper's plugin remapper |
 | Paper 26.2 | 135 | Same checks against the Adventure 5 runtime |
 | Paper 26.3 | 273 | Same checks against the Adventure 5 runtime, plus the performance-report sampler |
+| Paper 26.4.1 | 90 (beta) | Smoke test: the 1.20.1-baseline JAR loads and enables on the 26.4.1 beta runtime; full API probes were not repeated |
 | Purpur 26.3 | 2662 | Same checks as Paper 26.3 (Purpur is a Paper drop-in) |
 | Folia 26.3 | 30 | Loads with `folia-supported: true`, enables, reloads and passes the API probes; TPS/MSPT report `n/a` there because Paper's tick-time API is unavailable on Folia |
 
@@ -317,7 +322,7 @@ EasyTP/
 
 ### Prerequisites
 
-- **Server**: PaperMC, Purpur or Folia 1.20.1 – 1.21.11 or 26.1.2 – 26.3
+- **Server**: PaperMC or Purpur 1.20.1 – 1.21.11 or 26.1.2 – 26.4.1; Folia 1.20.1 – 1.21.11 or 26.1.2 – 26.3
 - **Java**: OpenJDK 17 or newer (the server's own Java requirement applies: 17 for 1.20.1, 21 for
   1.21.x, 25 for 26.x)
 - **Build Tool**: Maven 3.9+ (only if building from source)
@@ -330,7 +335,7 @@ cd EasyTP
 mvn clean package
 
 # 2. Copy the artifact to the server plugins directory
-cp target/easytp-1.2.0.jar /path/to/server/plugins/
+cp target/EasyTP-1.20.1_26.4.1-1.jar /path/to/server/plugins/
 
 # 3. Start or restart the Paper server
 ```
@@ -354,7 +359,8 @@ On first startup, the plugin generates:
 | `mvn verify` | Build plus tests; the same command CI runs |
 | `mvn -o clean package` | Build offline (skips remote metadata checks) |
 | `mvn -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -DskipTests package` | Cross-check the sources against the 1.21.11 API |
-| `mvn -Dpaper.api.version=26.3.build.273-stable -DskipTests package` | Cross-check the sources against the 26.3 API |
+| `mvn -Dpaper.api.version=26.3.build.278-stable -DskipTests package` | Cross-check the sources against the 26.3 API |
+| `mvn -Dpaper.api.version=26.4.1.build.90-beta -DskipTests package` | Cross-check the sources against the 26.4.1 API |
 
 > **Cross-version check.** The last two commands do not produce the shipped JAR; they prove that
 > every symbol the sources reference still exists on the newer API lines. If a future release
@@ -401,7 +407,10 @@ cd EasyTP
 mvn clean package
 ```
 
-The build produces `target/easytp-1.2.0.jar`.
+The build produces `target/EasyTP-1.20.1_26.4.1-1.jar`.
+
+Release artifacts follow `<ProjectName>-<minSupportedPaper>_<maxSupportedPaper>-<build>.jar`,
+for example `EasyTP-1.20.1_26.4.1-1.jar`; the build number increments for every release.
 
 ### Build Stages
 
@@ -415,7 +424,7 @@ Test dependencies (`junit-jupiter`, `sqlite-jdbc`) are `test`-scoped, so the JAR
 
 ### Deployment
 
-1. Copy `target/easytp-1.2.0.jar` into the Paper server's `plugins/` directory.
+1. Copy `target/EasyTP-1.20.1_26.4.1-1.jar` into the Paper server's `plugins/` directory.
 2. Start or restart the server.
 3. Edit `plugins/EasyTP/config.yml` to customize messages, RTP ranges, and cooldowns.
 

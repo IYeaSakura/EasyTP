@@ -2,8 +2,8 @@
 
 <div align="center">
 
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.3-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
-[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.3-9b59b6)](https://purpurmc.org/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1%20--%2026.4.1-004ee9?logo=minecraft&logoColor=white)](https://papermc.io/)
+[![Purpur](https://img.shields.io/badge/Purpur-1.20.1%20--%2026.4.1-9b59b6)](https://purpurmc.org/)
 [![Folia](https://img.shields.io/badge/Folia-1.20.1%20--%2026.3-ff9800)](https://papermc.io/software/folia)
 [![Java](https://img.shields.io/badge/Java-17%2B-e76f00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9+-C71A36?logo=apache-maven)](https://maven.apache.org/)
@@ -12,7 +12,7 @@
 
 </div>
 
-适用于 PaperMC、Purpur 与 Folia 1.20.1 – 1.21.11 以及 26.1.2 – 26.3 的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
+适用于 PaperMC、Purpur 1.20.1 – 1.21.11 以及 26.1.2 – 26.4.1（Folia 支持至 26.3）的轻量级传送插件，提供随机传送、TPA 请求和多回家管理。所有传送都使用可配置的延迟倒计时，支持移动和受伤取消、粒子效果，以及 MiniMessage 格式化的聊天输出。
 
 [功能特性](#功能特性) | [技术栈](#技术栈) | [项目结构](#项目结构) | [快速开始](#快速开始) | [开发](#开发) | [构建与部署](#构建与部署) | [配置](#配置) | [命令与权限](#命令与权限) | [核心设计](#核心设计) | [故障排除](#故障排除) | [贡献](#贡献) | [许可证](#许可证)
 
@@ -213,7 +213,8 @@
 
 | 类别 | 技术 | 版本 |
 |------|------|------|
-| 平台 | PaperMC / Purpur / Folia | 1.20.1 – 1.21.11 与 26.1.2 – 26.3 |
+| 平台 | PaperMC / Purpur | 1.20.1 – 1.21.11 与 26.1.2 – 26.4.1 |
+| 平台 | Folia | 1.20.1 – 1.21.11 与 26.1.2 – 26.3 |
 | 语言 | Java | 17+（在更新版本的 Java 21/25 服务端上同样运行） |
 | 构建工具 | Maven | 3.9+ |
 | 核心 API | `io.papermc.paper:paper-api` | 1.20.1-R0.1-SNAPSHOT（已固定，最低支持版本） |
@@ -224,9 +225,12 @@
 | 服务端 | 状态 | 说明 |
 |--------|------|------|
 | **PaperMC 1.20.1 – 1.21.11** | 支持 | 以 1.20.1 API 编译并产出 Java 17 字节码，因此同一个 JAR 可在该区间的所有版本上加载（也能运行在 1.21.x 所需的 Java 21 上）。 |
-| **PaperMC 26.1.2 – 26.3** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.3 上全部仍然存在。 |
-| **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.3** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
+| **PaperMC 26.1.2 – 26.4.1** | 支持 | 新的 `year.drop` 版本号系列。这些服务端接受 `api-version: '1.20'`，且插件用到的 API 在 26.4.1 上全部仍然存在。26.4.1 是目前最新的 Paper 构建，但仍为 beta；26.3 是当前稳定线。 |
+| **PurpurMC 1.20.1 – 1.21.11 与 26.1.2 – 26.4.1** | 支持 | Purpur 是 Paper 的直接替换品。EasyTP 没有引入任何 `org.purpurmc` 代码，也不使用 NMS，因此行为完全一致。 |
 | **Folia** | 支持 | 已声明 `folia-supported: true`，且只使用 Paper 与 Folia 共有的区域感知调度器。已在 Folia 26.3（build 30）上验证。见下方 [Folia 支持](#folia-支持)。 |
+
+截至 2026-12-25，Paper 26.4.1 build 90 是最新的 Paper 构建但仍为 beta；26.3 是当前稳定线。
+Folia 尚无 26.4.1 构建，因此 Folia 的验证范围仍为 26.3。
 
 ### 跨版本支持
 
@@ -241,7 +245,7 @@
   `SMOKE_NORMAL` / `FIREWORKS_SPARK` / `VILLAGER_HAPPY` 四个粒子（1.20.5）。若直接引用其中任一
   名称，要么无法编译，要么会在另一半版本区间抛 `NoSuchFieldError`。
 
-源码另外已验证可在 `1.21.11`、`26.1.2` 与 `26.3` API 下编译通过（见 [开发](#开发)），产物也在真实服务端上
+源码另外已验证可在 `1.21.11`、`26.1.2`、`26.3` 与 `26.4.1` API 下编译通过（见 [开发](#开发)），产物也在真实服务端上
 做过加载测试：
 
 | 服务端 | 测试构建号 | 验证内容 |
@@ -250,6 +254,7 @@
 | Paper 1.21.11 | 132 | 同上，且同一个 JAR 能通过 Paper 的插件重映射器加载 |
 | Paper 26.2 | 135 | 同上，运行于 Adventure 5 运行时 |
 | Paper 26.3 | 273 | 同上，运行于 Adventure 5 运行时，并额外验证了性能报告的采样与输出 |
+| Paper 26.4.1 | 90（beta） | 冒烟测试：1.20.1 基线的 JAR 能在 26.4.1 beta 运行时加载并启用；未重复执行完整 API 探针 |
 | Purpur 26.3 | 2662 | 与 Paper 26.3 相同的检查（Purpur 是 Paper 的直接替换品） |
 | Folia 26.3 | 30 | 以 `folia-supported: true` 加载、启用、重载并通过全部 API 探针；TPS/MSPT 显示 `n/a`，因为 Folia 未提供 Paper 的 tick 时间 API |
 
@@ -304,7 +309,7 @@ EasyTP/
 
 ### 前置条件
 
-- **服务器**：PaperMC、Purpur 或 Folia 1.20.1 – 1.21.11 或 26.1.2 – 26.3
+- **服务器**：PaperMC 或 Purpur 1.20.1 – 1.21.11 或 26.1.2 – 26.4.1；Folia 1.20.1 – 1.21.11 或 26.1.2 – 26.3
 - **Java**：OpenJDK 17 或更新版本（以服务端自身要求为准：1.20.1 为 17，1.21.x 为 21，26.x 为 25）
 - **构建工具**：Maven 3.9+（仅从源码构建时需要）
 
@@ -316,7 +321,7 @@ cd EasyTP
 mvn clean package
 
 # 2. 将产物复制到服务器 plugins 目录
-cp target/easytp-1.2.0.jar /path/to/server/plugins/
+cp target/EasyTP-1.20.1_26.4.1-1.jar /path/to/server/plugins/
 
 # 3. 启动或重启 Paper 服务器
 ```
@@ -340,7 +345,8 @@ cp target/easytp-1.2.0.jar /path/to/server/plugins/
 | `mvn verify` | 构建 + 测试，与 CI 一致 |
 | `mvn -o clean package` | 离线构建（跳过远程元数据检查） |
 | `mvn -Dpaper.api.version=1.21.11-R0.1-SNAPSHOT -DskipTests package` | 用 1.21.11 API 交叉验证源码 |
-| `mvn -Dpaper.api.version=26.3.build.273-stable -DskipTests package` | 用 26.3 API 交叉验证源码 |
+| `mvn -Dpaper.api.version=26.3.build.278-stable -DskipTests package` | 用 26.3 API 交叉验证源码 |
+| `mvn -Dpaper.api.version=26.4.1.build.90-beta -DskipTests package` | 用 26.4.1 API 交叉验证源码 |
 
 > **跨版本校验。** 最后两条命令不会产出发布用的 JAR，它们只用来证明源码引用的每个符号在更新的
 > API 系列上仍然存在。如果将来的版本移除了插件用到的 API，对应命令会在编译期失败，而不是让
@@ -383,7 +389,10 @@ cd EasyTP
 mvn clean package
 ```
 
-构建产物位于 `target/easytp-1.2.0.jar`。
+构建产物位于 `target/EasyTP-1.20.1_26.4.1-1.jar`。
+
+发布产物遵循 `<项目名>-<最低支持Paper版本>_<最高支持Paper版本>-<构建次数>.jar`，
+例如 `EasyTP-1.20.1_26.4.1-1.jar`；每次发布递增构建次数。
 
 ### 构建阶段
 
@@ -397,7 +406,7 @@ mvn clean package
 
 ### 部署
 
-1. 将 `target/easytp-1.2.0.jar` 复制到 Paper 服务器的 `plugins/` 目录。
+1. 将 `target/EasyTP-1.20.1_26.4.1-1.jar` 复制到 Paper 服务器的 `plugins/` 目录。
 2. 启动或重启服务器。
 3. 编辑 `plugins/EasyTP/config.yml` 以自定义消息、RTP 范围和冷却时间。
 

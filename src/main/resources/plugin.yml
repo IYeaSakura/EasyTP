@@ -5,7 +5,7 @@ main: net.sakurain.mc.easytp.EasyTPPlugin
 # 1.20 就是 1.20.1 报告的版本号，更新的服务端也接受它。若在这里写 26.x，
 # 所有 1.20.1–1.21.11 的服务端都会以 "Unsupported API version" 拒绝加载。
 api-version: '1.20'
-description: 轻量级随机传送与 TPA 插件，支持 PaperMC、Purpur 与 Folia 1.20.1 - 1.21.11 及 26.1.2 - 26.3
+description: 轻量级随机传送与 TPA 插件，支持 PaperMC、Purpur 1.20.1 - 1.21.11 及 26.1.2 - 26.4.1；Folia 支持至 26.3
 author: SakurainMC
 # EasyTP 只使用 Paper 与 Folia 共有的调度器（global region、region、async、entity），
 # 从不使用旧的 BukkitScheduler，因此同一个 JAR 可在 Paper、Purpur 与 Folia 上运行。
